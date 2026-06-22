@@ -16,11 +16,11 @@ from app.comparison.models import ExtractedLabel
 from app.settings import settings
 
 DEFAULT_VISION_MODEL = "gpt-5.4-mini"
-DEFAULT_VISION_TIMEOUT_SECONDS = 3.25
-DEFAULT_VISION_IMAGE_DETAIL = "auto"
-DEFAULT_VISION_MAX_OUTPUT_TOKENS = 450
-DEFAULT_SAMPLE_IMAGE = Path("samples/local-label.jpg")
-LOCAL_TEST_SAMPLE_IMAGE = Path("tests/samples/local-label.jpg")
+DEFAULT_VISION_TIMEOUT_SECONDS = 4.25
+DEFAULT_VISION_IMAGE_DETAIL = "high"
+DEFAULT_VISION_MAX_OUTPUT_TOKENS = 600
+DEFAULT_SAMPLE_IMAGE = Path("samples/local-label.png")
+LOCAL_TEST_SAMPLE_IMAGE = Path("tests/samples/local-label.png")
 MAX_IMAGE_LONG_EDGE = 768
 MAX_LABEL_CROP_LONG_EDGE = 896
 JPEG_QUALITY = 65

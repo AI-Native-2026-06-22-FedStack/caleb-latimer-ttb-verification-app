@@ -115,17 +115,17 @@ def clear_dependency_overrides():
 
 @pytest.fixture
 def sample_image_bytes() -> bytes:
-    return Path("tests/samples/local-label.jpg").read_bytes()
+    return Path("tests/samples/local-label.png").read_bytes()
 
 
 def valid_application_payload(**overrides: str | None) -> dict[str, str | None]:
     payload: dict[str, str | None] = {
-        "brand_name": "Caleb's Reserve",
-        "class_type": "Straight Bourbon Whiskey",
-        "producer_name": "Latimer Distilling Co.",
+        "brand_name": "OLD TOM DISTILLERY",
+        "class_type": "Kentucky Straight Bourbon Whiskey",
+        "producer_name": "OLD TOM DISTILLERY",
         "country_of_origin": "United States",
         "alcohol_by_volume": "45%",
-        "net_contents": "750ml",
+        "net_contents": "750 mL",
         "government_warning": STANDARD_GOVERNMENT_WARNING,
     }
     payload.update(overrides)
@@ -140,14 +140,14 @@ def post_verify(
     *,
     image_bytes: bytes,
     application_payload: dict[str, object] | list[object] | str | None = None,
-    image_content_type: str = "image/jpeg",
+    image_content_type: str = "image/png",
 ):
     payload = valid_application_payload() if application_payload is None else application_payload
     application_data = payload if isinstance(payload, str) else json.dumps(payload)
     return client.post(
         "/verify",
         data={"application_data": application_data},
-        files={"image": ("local-label.jpg", image_bytes, image_content_type)},
+        files={"image": ("local-label.png", image_bytes, image_content_type)},
     )
 
 
@@ -164,8 +164,8 @@ def post_verify_batch(
         else application_payloads
     )
     application_data = payloads if isinstance(payloads, str) else json.dumps(payloads)
-    content_types = image_content_types or ["image/jpeg"] * len(image_bytes_list)
-    uploaded_filenames = filenames or [f"label-{index + 1}.jpg" for index in range(len(image_bytes_list))]
+    content_types = image_content_types or ["image/png"] * len(image_bytes_list)
+    uploaded_filenames = filenames or [f"label-{index + 1}.png" for index in range(len(image_bytes_list))]
     files = [
         ("images", (uploaded_filenames[index], image_bytes, content_types[index]))
         for index, image_bytes in enumerate(image_bytes_list)
@@ -195,7 +195,7 @@ def test_verify_success_returns_full_verification_result(sample_image_bytes: byt
     assert body["vision_model"] == "mock"
     assert len(body["results"]) == 7
     assert {result["status"] for result in body["results"]} == {"PASS"}
-    assert service.calls == [(sample_image_bytes, "image/jpeg")]
+    assert service.calls == [(sample_image_bytes, "image/png")]
 
 
 def test_verify_reports_preprocess_provider_and_total_timings(sample_image_bytes: bytes) -> None:
@@ -246,7 +246,7 @@ def test_verify_mismatch_returns_expected_and_actual(sample_image_bytes: bytes) 
     assert len(body["results"]) == 7
     assert body["extraction_status"] == "COMPLETE"
     assert brand_result["status"] == "FAIL"
-    assert brand_result["expected"] == "Caleb's Reserve"
+    assert brand_result["expected"] == "OLD TOM DISTILLERY"
     assert brand_result["actual"] == "North Coast Lager"
 
 
@@ -269,9 +269,9 @@ def test_verify_mismatched_sample_application_data_returns_useful_actual_values(
     assert body["verdict"] == "NEEDS_REVIEW"
     assert body["extraction_status"] == "COMPLETE"
     assert by_field["brand_name"]["expected"] == "Example Brand"
-    assert by_field["brand_name"]["actual"] == "Caleb's Reserve"
+    assert by_field["brand_name"]["actual"] == "OLD TOM"
     assert by_field["class_type"]["expected"] == "Red Wine"
-    assert by_field["class_type"]["actual"] == "Straight Bourbon Whiskey"
+    assert by_field["class_type"]["actual"] == "Kentucky Straight Bourbon Whiskey"
     assert by_field["alcohol_by_volume"]["expected"] == "12.5%"
     assert by_field["alcohol_by_volume"]["actual"] == "45% Alc./Vol. (90 Proof)"
 
@@ -541,7 +541,7 @@ def test_verify_batch_processes_three_labels_and_preserves_order(sample_image_by
     body = response.json()
     assert body["summary"] == {"total": 3, "passed": 3, "needs_review": 0, "errors": 0}
     assert [item["index"] for item in body["results"]] == [0, 1, 2]
-    assert [item["filename"] for item in body["results"]] == ["label-1.jpg", "label-2.jpg", "label-3.jpg"]
+    assert [item["filename"] for item in body["results"]] == ["label-1.png", "label-2.png", "label-3.png"]
     assert {item["status"] for item in body["results"]} == {"PASS"}
     assert all(item["result"]["verdict"] == "PASS" for item in body["results"])
     assert all(len(item["result"]["results"]) == 7 for item in body["results"])
@@ -571,7 +571,7 @@ def test_verify_batch_summary_counts_pass_review_and_item_error(sample_image_byt
         result for result in body["results"][1]["result"]["results"] if result["field"] == "brand_name"
     )
     assert brand_result["expected"] == "Different Brand"
-    assert brand_result["actual"] == "Caleb's Reserve"
+    assert brand_result["actual"] == "OLD TOM"
     assert body["results"][2]["error"]["code"] == "invalid_application_data"
     assert "Brand Name must not be blank." in body["results"][2]["error"]["details"]
     assert len(service.calls) == 2
@@ -598,7 +598,7 @@ def test_verify_batch_isolates_bad_file_type_to_one_item(sample_image_bytes: byt
 
     response = post_verify_batch(
         image_bytes_list=[sample_image_bytes, b"not-an-image", b"third-image"],
-        image_content_types=["image/jpeg", "text/plain", "image/png"],
+        image_content_types=["image/png", "text/plain", "image/png"],
     )
 
     assert response.status_code == 200

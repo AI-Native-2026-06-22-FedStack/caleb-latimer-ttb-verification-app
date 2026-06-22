@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-DEFAULT_SCRIPT_IMAGE = Path("tests/samples/local-label.jpg")
+DEFAULT_SCRIPT_IMAGE = Path("tests/samples/local-label.png")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--image",
         type=Path,
         default=DEFAULT_SCRIPT_IMAGE,
-        help="Path to a local alcohol label image. Defaults to tests/samples/local-label.jpg.",
+        help="Path to a local alcohol label image. Defaults to tests/samples/local-label.png.",
     )
     parser.add_argument(
         "--mock",

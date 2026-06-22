@@ -184,11 +184,11 @@ def test_client_provider_errors_raise_extraction_error(error: Exception) -> None
 
 
 def test_development_connection_error_uses_checked_in_sample_fallback() -> None:
-    sample_bytes = Path("tests/samples/local-label.jpg").read_bytes()
+    sample_bytes = Path("tests/samples/local-label.png").read_bytes()
     fake_client = FakeVisionClient(error=RuntimeError("Connection error."))
 
     service = VisionService(client=fake_client)
-    result = service.extract_label(sample_bytes, content_type="image/jpeg")
+    result = service.extract_label(sample_bytes, content_type="image/png")
 
     assert result == MOCK_EXTRACTED_LABEL
     assert service.last_model_used == "local-sample-fallback"
@@ -248,16 +248,16 @@ def test_vision_service_passes_model_timeout_detail_and_output_limit() -> None:
     assert call["max_output_tokens"] == 321
 
 
-def test_vision_service_defaults_to_compact_image_detail_and_output_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VISION_IMAGE_DETAIL", "auto")
-    monkeypatch.setenv("VISION_MAX_OUTPUT_TOKENS", "450")
+def test_vision_service_defaults_to_high_detail_and_restored_output_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VISION_IMAGE_DETAIL", "high")
+    monkeypatch.setenv("VISION_MAX_OUTPUT_TOKENS", "600")
     fake_client = FakeVisionClient(structured_label())
 
     VisionService(client=fake_client).extract_label(make_image())
 
     call = fake_client.calls[0]
-    assert call["image_detail"] == "auto"
-    assert call["max_output_tokens"] == 450
+    assert call["image_detail"] == "high"
+    assert call["max_output_tokens"] == 600
 
 
 def test_openai_client_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -298,19 +298,19 @@ def test_vision_service_reuses_cached_openai_client(monkeypatch: pytest.MonkeyPa
 
 
 def test_checked_in_sample_image_exists_and_is_readable() -> None:
-    sample_path = Path("tests/samples/local-label.jpg")
+    sample_path = Path("tests/samples/local-label.png")
 
     assert sample_path.exists()
     with Image.open(sample_path) as image:
-        assert image.format == "JPEG"
+        assert image.format == "PNG"
         assert image.size[0] > 0
         assert image.size[1] > 0
 
 
 def test_mock_vision_service_returns_populated_label_for_sample_image() -> None:
-    sample_bytes = Path("tests/samples/local-label.jpg").read_bytes()
+    sample_bytes = Path("tests/samples/local-label.png").read_bytes()
 
-    result = MockVisionService().extract_label(sample_bytes, content_type="image/jpeg")
+    result = MockVisionService().extract_label(sample_bytes, content_type="image/png")
 
     assert result == MOCK_EXTRACTED_LABEL
     assert result.brand_name is not None
@@ -335,5 +335,5 @@ def test_script_mock_mode_prints_populated_extracted_label(capsys: pytest.Captur
     output = capsys.readouterr().out
 
     assert exit_code == 0
-    assert '"brand_name": "Caleb\'s Reserve"' in output
+    assert '"brand_name": "OLD TOM"' in output
     assert '"government_warning": "GOVERNMENT WARNING:' in output

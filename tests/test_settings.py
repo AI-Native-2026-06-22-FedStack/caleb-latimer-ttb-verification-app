@@ -87,10 +87,11 @@ def test_settings_defaults_use_fast_vision_budget_values(monkeypatch) -> None:
     try:
         settings_module = import_fresh_settings_module()
 
-        assert settings_module.settings.vision_timeout_seconds == "3.25"
-        assert settings_module.settings.vision_image_detail == "auto"
-        assert settings_module.settings.vision_max_output_tokens == "450"
-        assert settings_module.settings.verify_deadline_seconds == "4.0"
+        assert settings_module.settings.vision_model == "gpt-5.4-mini"
+        assert settings_module.settings.vision_timeout_seconds == "4.25"
+        assert settings_module.settings.vision_image_detail == "high"
+        assert settings_module.settings.vision_max_output_tokens == "600"
+        assert settings_module.settings.verify_deadline_seconds == "4.8"
         assert settings_module.settings.batch_verify_concurrency == "3"
         assert settings_module.settings.batch_verify_deadline_seconds == "4.8"
     finally:

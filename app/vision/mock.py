@@ -3,12 +3,12 @@ from app.comparison.models import ExtractedLabel
 
 
 MOCK_EXTRACTED_LABEL = ExtractedLabel(
-    brand_name="Caleb's Reserve",
-    class_type="Straight Bourbon Whiskey",
-    producer_name="Latimer Distilling Co.",
+    brand_name="OLD TOM",
+    class_type="Kentucky Straight Bourbon Whiskey",
+    producer_name="DISTILLERY",
     country_of_origin="USA",
     alcohol_by_volume="45% Alc./Vol. (90 Proof)",
-    net_contents="750 mL",
+    net_contents="NET CONTENTS 750 mL",
     government_warning=STANDARD_GOVERNMENT_WARNING,
 )
 
