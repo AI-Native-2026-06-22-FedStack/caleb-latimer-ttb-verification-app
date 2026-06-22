@@ -1,0 +1,12 @@
+from dataclasses import dataclass
+from os import getenv
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_env: str = getenv("APP_ENV", "development")
+    vision_api_key: str = getenv("VISION_API_KEY", "")
+    vision_model: str = getenv("VISION_MODEL", "")
+
+
+settings = Settings()

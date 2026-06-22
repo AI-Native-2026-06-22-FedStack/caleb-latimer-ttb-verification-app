@@ -1,0 +1,96 @@
+:root {
+  color-scheme: light;
+  --background: #f7f8f5;
+  --panel: #ffffff;
+  --ink: #172026;
+  --muted: #59656f;
+  --accent: #0f766e;
+  --accent-soft: #d9f2ee;
+  --border: #d7ddd8;
+  --error: #a42323;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--ink);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.page-shell {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+}
+
+.status-panel {
+  width: min(100%, 720px);
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+h1 {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.15;
+}
+
+.summary {
+  margin: 16px 0 20px;
+  color: var(--muted);
+  font-size: 24px;
+  line-height: 1.35;
+}
+
+.health-output {
+  min-height: 144px;
+  margin: 0;
+  padding: 20px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.health-output[data-state="error"] {
+  background: #fff0f0;
+  color: var(--error);
+}
+
+@media (max-width: 560px) {
+  .page-shell {
+    padding: 16px;
+  }
+
+  .status-panel {
+    padding: 24px;
+  }
+
+  h1 {
+    font-size: 32px;
+  }
+
+  .summary,
+  .health-output {
+    font-size: 18px;
+  }
+}
