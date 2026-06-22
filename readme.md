@@ -142,3 +142,11 @@ The frontend is designed for a non-technical older user: large controls, high-co
 - `.env` is ignored and not committed.
 - No real API keys or secrets are present in source files or git history.
 - Single-label and batch verification work end to end.
+
+## Tradeoffs
+Application loading experience on batch and single processing
+SEO, Accessibility and Mobile friendly testing
+Transition animations and route separation of single & batch
+Further testing on image ocr due to token rate limits
+
+All of the above due to time constraints

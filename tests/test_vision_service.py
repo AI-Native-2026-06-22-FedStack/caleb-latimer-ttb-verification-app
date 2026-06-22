@@ -261,7 +261,7 @@ def test_vision_service_defaults_to_high_detail_and_restored_output_limit(monkey
     assert call["max_output_tokens"] == 600
 
 
-def test_openai_client_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_openai_client_caps_retries_at_three(monkeypatch: pytest.MonkeyPatch) -> None:
     captured_kwargs: dict[str, object] = {}
 
     class FakeOpenAI:
@@ -274,7 +274,7 @@ def test_openai_client_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None
 
     assert captured_kwargs["api_key"] == "test-key"
     assert captured_kwargs["timeout"] == 3.5
-    assert captured_kwargs["max_retries"] == 0
+    assert captured_kwargs["max_retries"] == 3
 
 
 def test_vision_service_reuses_cached_openai_client(monkeypatch: pytest.MonkeyPatch) -> None:

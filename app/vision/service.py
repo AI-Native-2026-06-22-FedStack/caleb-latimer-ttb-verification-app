@@ -19,6 +19,7 @@ DEFAULT_VISION_MODEL = "gpt-5.4-mini"
 DEFAULT_VISION_TIMEOUT_SECONDS = 4.25
 DEFAULT_VISION_IMAGE_DETAIL = "high"
 DEFAULT_VISION_MAX_OUTPUT_TOKENS = 600
+DEFAULT_OPENAI_MAX_RETRIES = 3
 DEFAULT_SAMPLE_IMAGE = Path("samples/local-label.png")
 LOCAL_TEST_SAMPLE_IMAGE = Path("tests/samples/local-label.png")
 MAX_IMAGE_LONG_EDGE = 768
@@ -113,7 +114,7 @@ class OpenAIStructuredVisionClient:
     def __init__(self, *, api_key: str, timeout_seconds: float) -> None:
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key, timeout=timeout_seconds, max_retries=0)
+        self._client = OpenAI(api_key=api_key, timeout=timeout_seconds, max_retries=DEFAULT_OPENAI_MAX_RETRIES)
 
     def extract_label(
         self,
