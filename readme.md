@@ -1,4 +1,4 @@
-# TTB 
+# TTB
 
 Requirements Notes:
 - TTB reviews 150k label applications per year Team of 47 ppl deal with it
