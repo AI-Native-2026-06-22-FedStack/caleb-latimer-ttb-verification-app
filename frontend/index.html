@@ -8,12 +8,71 @@
   </head>
   <body>
     <main class="page-shell">
-      <section class="status-panel" aria-labelledby="app-title">
-        <p class="eyebrow">Proof of concept</p>
+      <section class="intro" aria-labelledby="app-title">
+        <p class="eyebrow">Single label check</p>
         <h1 id="app-title">TTB Label Verification</h1>
-        <p class="summary">Backend connection status</p>
-        <pre id="health-output" class="health-output" aria-live="polite">Checking...</pre>
       </section>
+
+      <section id="error-summary" class="message message-error" tabindex="-1" hidden></section>
+      <section id="loading-message" class="message message-loading" aria-live="polite" hidden>
+        Reading the label. This may take a few seconds.
+      </section>
+
+      <form id="verify-form" class="verify-form" novalidate>
+        <section class="form-section" aria-labelledby="photo-heading">
+          <h2 id="photo-heading">Label Image File</h2>
+          <label class="file-picker" for="image">
+            <span class="file-picker-title">Choose Label Image</span>
+            <span class="file-picker-note">JPEG, PNG, or WebP</span>
+          </label>
+          <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+          <div id="image-preview" class="image-preview" hidden>
+            <img id="preview-image" alt="Selected label preview">
+            <p id="preview-details"></p>
+          </div>
+        </section>
+
+        <section class="form-section" aria-labelledby="details-heading">
+          <h2 id="details-heading">Application Details</h2>
+          <div class="field-grid">
+            <label class="field">
+              <span>Brand Name</span>
+              <input id="brand_name" name="brand_name" type="text" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>Type of Product</span>
+              <input id="class_type" name="class_type" type="text" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>Producer or bottler</span>
+              <input id="producer_name" name="producer_name" type="text" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>Country</span>
+              <input id="country_of_origin" name="country_of_origin" type="text" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>Alcohol percentage</span>
+              <input id="alcohol_by_volume" name="alcohol_by_volume" type="text" autocomplete="off" required>
+            </label>
+            <label class="field">
+              <span>Bottle size</span>
+              <input id="net_contents" name="net_contents" type="text" autocomplete="off" required>
+            </label>
+          </div>
+          <label class="field field-wide">
+            <span>Government Warning</span>
+            <textarea id="government_warning" name="government_warning" rows="5" required></textarea>
+          </label>
+        </section>
+
+        <div class="form-actions">
+          <button id="submit-button" class="submit-button" type="submit">Check Label</button>
+          <button id="reset-button" class="reset-button" type="reset">Reset</button>
+        </div>
+      </form>
+
+      <section id="results" class="results" aria-live="polite" hidden></section>
     </main>
     <script src="/static/app.js" defer></script>
   </body>
