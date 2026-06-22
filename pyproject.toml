@@ -6,6 +6,8 @@ readme = "readme.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.116.0",
+    "openai>=2,<3",
+    "pillow>=11,<13",
     "pydantic>=2",
     "rapidfuzz>=3.14,<4",
     "uvicorn[standard]>=0.35.0",
