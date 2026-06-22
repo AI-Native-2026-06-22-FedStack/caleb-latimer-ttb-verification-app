@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 FieldStatus = Literal["PASS", "FAIL"]
 VerificationVerdict = Literal["PASS", "NEEDS_REVIEW"]
+ExtractionStatus = Literal["COMPLETE", "PARTIAL", "EMPTY"]
 
 
 class ApplicationData(BaseModel):
@@ -43,3 +44,7 @@ class VerificationResult(BaseModel):
     verdict: VerificationVerdict
     results: list[FieldResult]
     latency_ms: float | None = None
+    timings_ms: dict[str, float] | None = None
+    extraction_status: ExtractionStatus | None = None
+    extracted_field_count: int | None = None
+    vision_model: str | None = None
