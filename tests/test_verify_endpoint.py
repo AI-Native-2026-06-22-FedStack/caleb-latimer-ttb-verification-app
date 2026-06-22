@@ -1,6 +1,7 @@
 import json
 import logging
 from pathlib import Path
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from app.comparison.models import ExtractedLabel
 from app.main import app
 from app.verification import MAX_UPLOAD_BYTES, get_vision_service
 from app.vision.mock import MOCK_EXTRACTED_LABEL, MockVisionService
-from app.vision.service import VisionConfigurationError
+from app.vision.service import VisionConfigurationError, VisionExtractionError
 
 
 client = TestClient(app)
@@ -25,6 +26,20 @@ class RaisingVisionService:
         del image_bytes, content_type
         self.calls += 1
         raise self.error
+
+
+class SlowVisionService:
+    model = "slow-test-model"
+
+    def __init__(self, sleep_seconds: float) -> None:
+        self.sleep_seconds = sleep_seconds
+        self.calls = 0
+
+    def extract_label(self, image_bytes: bytes, content_type: str | None = None) -> ExtractedLabel:
+        del image_bytes, content_type
+        self.calls += 1
+        time.sleep(self.sleep_seconds)
+        return MOCK_EXTRACTED_LABEL.model_copy()
 
 
 @pytest.fixture(autouse=True)
@@ -82,6 +97,9 @@ def test_verify_success_returns_full_verification_result(sample_image_bytes: byt
     body = response.json()
     assert body["verdict"] == "PASS"
     assert body["latency_ms"] >= 0
+    assert body["extraction_status"] == "COMPLETE"
+    assert body["extracted_field_count"] == 7
+    assert body["vision_model"] == "mock"
     assert len(body["results"]) == 7
     assert {result["status"] for result in body["results"]} == {"PASS"}
     assert service.calls == [(sample_image_bytes, "image/jpeg")]
@@ -100,9 +118,36 @@ def test_verify_mismatch_returns_expected_and_actual(sample_image_bytes: bytes) 
     brand_result = next(result for result in body["results"] if result["field"] == "brand_name")
     assert body["verdict"] == "NEEDS_REVIEW"
     assert len(body["results"]) == 7
+    assert body["extraction_status"] == "COMPLETE"
     assert brand_result["status"] == "FAIL"
     assert brand_result["expected"] == "Caleb's Reserve"
     assert brand_result["actual"] == "North Coast Lager"
+
+
+def test_verify_mismatched_sample_application_data_returns_useful_actual_values(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+    application_payload = valid_application_payload(
+        brand_name="Example Brand",
+        class_type="Red Wine",
+        producer_name="Example Winery",
+        alcohol_by_volume="12.5%",
+        net_contents="750 mL",
+    )
+
+    response = post_verify(image_bytes=sample_image_bytes, application_payload=application_payload)
+
+    assert response.status_code == 200
+    body = response.json()
+    by_field = {result["field"]: result for result in body["results"]}
+    assert body["verdict"] == "NEEDS_REVIEW"
+    assert body["extraction_status"] == "COMPLETE"
+    assert by_field["brand_name"]["expected"] == "Example Brand"
+    assert by_field["brand_name"]["actual"] == "Caleb's Reserve"
+    assert by_field["class_type"]["expected"] == "Red Wine"
+    assert by_field["class_type"]["actual"] == "Straight Bourbon Whiskey"
+    assert by_field["alcohol_by_volume"]["expected"] == "12.5%"
+    assert by_field["alcohol_by_volume"]["actual"] == "45% Alc./Vol. (90 Proof)"
 
 
 def test_verify_surfaces_misread_government_warning(sample_image_bytes: bytes) -> None:
@@ -133,6 +178,8 @@ def test_verify_empty_extraction_returns_needs_review(sample_image_bytes: bytes)
     body = response.json()
     assert body["verdict"] == "NEEDS_REVIEW"
     assert body["latency_ms"] >= 0
+    assert body["extraction_status"] == "EMPTY"
+    assert body["extracted_field_count"] == 0
     assert len(body["results"]) == 7
     assert {result["status"] for result in body["results"]} == {"FAIL"}
 
@@ -252,6 +299,52 @@ def test_unexpected_vision_error_returns_502_without_stack_trace(sample_image_by
     assert "Traceback" not in response.text
     assert "provider exploded" not in response.text
     assert service.calls == 1
+
+
+def test_provider_timeout_returns_504_without_all_null_comparison(sample_image_bytes: bytes) -> None:
+    service = RaisingVisionService(TimeoutError("provider timed out"))
+    override_vision_service(service)
+
+    response = post_verify(image_bytes=sample_image_bytes)
+
+    assert response.status_code == 504
+    body = response.json()
+    assert body["error"]["code"] == "vision_timeout"
+    assert body["latency_ms"] < 5000
+    assert "results" not in body
+    assert "Traceback" not in response.text
+    assert "provider timed out" not in response.text
+    assert service.calls == 1
+
+
+def test_malformed_extraction_returns_502_without_all_null_comparison(sample_image_bytes: bytes) -> None:
+    service = RaisingVisionService(VisionExtractionError("malformed structured output"))
+    override_vision_service(service)
+
+    response = post_verify(image_bytes=sample_image_bytes)
+
+    assert response.status_code == 502
+    body = response.json()
+    assert body["error"]["code"] == "vision_extraction_failed"
+    assert "results" not in body
+    assert "malformed structured output" not in response.text
+    assert service.calls == 1
+
+
+def test_endpoint_deadline_returns_504_under_five_seconds(
+    sample_image_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SlowVisionService(sleep_seconds=0.2)
+    override_vision_service(service)
+    monkeypatch.setattr("app.verification._resolve_verify_deadline_seconds", lambda: 0.01)
+
+    response = post_verify(image_bytes=sample_image_bytes)
+
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "vision_timeout"
+    assert response.json()["latency_ms"] < 5000
+    assert "results" not in response.json()
 
 
 def test_verify_logs_latency(sample_image_bytes: bytes, caplog: pytest.LogCaptureFixture) -> None:

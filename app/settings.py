@@ -12,7 +12,10 @@ class Settings:
     app_env: str = getenv("APP_ENV", "development")
     vision_api_key: str = getenv("VISION_API_KEY", "")
     vision_model: str = getenv("VISION_MODEL", "")
-    vision_timeout_seconds: str = getenv("VISION_TIMEOUT_SECONDS", "4")
+    vision_timeout_seconds: str = getenv("VISION_TIMEOUT_SECONDS", "3.5")
+    vision_image_detail: str = getenv("VISION_IMAGE_DETAIL", "high")
+    vision_max_output_tokens: str = getenv("VISION_MAX_OUTPUT_TOKENS", "600")
+    verify_deadline_seconds: str = getenv("VERIFY_DEADLINE_SECONDS", "4.5")
 
 
 settings = Settings()

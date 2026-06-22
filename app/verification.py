@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -12,12 +13,14 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.comparison import ApplicationData, ExtractedLabel, VerificationResult, verify_label
-from app.vision.service import VisionConfigurationError, VisionService
+from app.settings import settings
+from app.vision.service import VisionConfigurationError, VisionExtractionError, VisionTimeoutError, VisionService
 
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 VERIFY_BUDGET_MS = 5000.0
+DEFAULT_VERIFY_DEADLINE_SECONDS = 4.5
 SUPPORTED_IMAGE_CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 REQUIRED_APPLICATION_FIELDS = tuple(ApplicationData.model_fields)
 
@@ -75,10 +78,13 @@ async def verify(
     start = perf_counter()
     try:
         vision_service = vision_service_factory()
-        extracted = await run_in_threadpool(
-            vision_service.extract_label,
-            image_bytes,
-            content_type=content_type,
+        extracted = await asyncio.wait_for(
+            run_in_threadpool(
+                vision_service.extract_label,
+                image_bytes,
+                content_type=content_type,
+            ),
+            timeout=_resolve_verify_deadline_seconds(),
         )
         result = verify_label(application, extracted)
     except VisionConfigurationError:
@@ -90,6 +96,26 @@ async def verify(
             code="vision_service_unavailable",
             message="Label reading is not configured yet. Please contact support.",
         )
+    except (asyncio.TimeoutError, TimeoutError, VisionTimeoutError):
+        elapsed_ms = _elapsed_ms(start)
+        _log_latency(elapsed_ms=elapsed_ms, verdict="TIMEOUT")
+        logger.warning("Vision extraction exceeded the verification deadline.")
+        return error_response(
+            status_code=504,
+            code="vision_timeout",
+            message="Label reading took too long. Please try a clearer, closer photo.",
+            latency_ms=elapsed_ms,
+        )
+    except VisionExtractionError:
+        elapsed_ms = _elapsed_ms(start)
+        _log_latency(elapsed_ms=elapsed_ms, verdict="ERROR")
+        logger.warning("Vision extraction failed before comparison.")
+        return error_response(
+            status_code=502,
+            code="vision_extraction_failed",
+            message="We could not read the label image. Please try again.",
+            latency_ms=elapsed_ms,
+        )
     except Exception:
         elapsed_ms = _elapsed_ms(start)
         _log_latency(elapsed_ms=elapsed_ms, verdict="ERROR")
@@ -98,10 +124,14 @@ async def verify(
             status_code=502,
             code="vision_extraction_failed",
             message="We could not read the label image. Please try again.",
+            latency_ms=elapsed_ms,
         )
 
     elapsed_ms = _elapsed_ms(start)
     result.latency_ms = elapsed_ms
+    result.extracted_field_count = count_extracted_fields(extracted)
+    result.extraction_status = extraction_status_for_count(result.extracted_field_count)
+    result.vision_model = vision_model_name(vision_service)
     _log_latency(elapsed_ms=elapsed_ms, verdict=result.verdict)
     return result
 
@@ -112,16 +142,21 @@ def error_response(
     code: str,
     message: str,
     details: list[str] | None = None,
+    latency_ms: float | None = None,
 ) -> JSONResponse:
+    content: dict[str, object] = {
+        "error": {
+            "code": code,
+            "message": message,
+            "details": details or [],
+        }
+    }
+    if latency_ms is not None:
+        content["latency_ms"] = latency_ms
+
     return JSONResponse(
         status_code=status_code,
-        content={
-            "error": {
-                "code": code,
-                "message": message,
-                "details": details or [],
-            }
-        },
+        content=content,
     )
 
 
@@ -236,3 +271,35 @@ def _format_validation_errors(errors: list[dict[str, Any]]) -> list[str]:
         message = str(error.get("msg", "Invalid value."))
         details.append(f"{location}: {message}" if location else message)
     return details
+
+
+def _resolve_verify_deadline_seconds() -> float:
+    try:
+        deadline_seconds = float(settings.verify_deadline_seconds)
+    except (TypeError, ValueError):
+        return DEFAULT_VERIFY_DEADLINE_SECONDS
+
+    return deadline_seconds if deadline_seconds > 0 else DEFAULT_VERIFY_DEADLINE_SECONDS
+
+
+def count_extracted_fields(extracted: ExtractedLabel) -> int:
+    return sum(
+        1
+        for field_name in REQUIRED_APPLICATION_FIELDS
+        if (value := getattr(extracted, field_name)) is not None and value.strip()
+    )
+
+
+def extraction_status_for_count(extracted_field_count: int) -> str:
+    if extracted_field_count == 0:
+        return "EMPTY"
+    if extracted_field_count == len(REQUIRED_APPLICATION_FIELDS):
+        return "COMPLETE"
+    return "PARTIAL"
+
+
+def vision_model_name(vision_service: VisionServiceProtocol) -> str:
+    model = getattr(vision_service, "model", None)
+    if isinstance(model, str) and model.strip():
+        return model
+    return vision_service.__class__.__name__

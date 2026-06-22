@@ -15,6 +15,7 @@ MOCK_EXTRACTED_LABEL = ExtractedLabel(
 
 class MockVisionService:
     def __init__(self, result: ExtractedLabel = MOCK_EXTRACTED_LABEL) -> None:
+        self.model = "mock"
         self.result = result
         self.calls: list[tuple[bytes, str | None]] = []
 

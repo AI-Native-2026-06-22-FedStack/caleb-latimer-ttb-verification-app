@@ -9,9 +9,16 @@ from app.comparison.models import ExtractedLabel
 from app.vision.mock import MOCK_EXTRACTED_LABEL, MockVisionService
 from app.vision.service import (
     EXTRACTION_FIELD_NAMES,
+    MAX_IMAGE_LONG_EDGE,
+    MAX_LABEL_CROP_LONG_EDGE,
+    OpenAIStructuredVisionClient,
     StructuredExtractedLabel,
     VisionConfigurationError,
+    VisionExtractionError,
+    VisionImageError,
+    VisionOutputError,
     VisionService,
+    VisionTimeoutError,
 )
 from scripts.extract_label import DEFAULT_SCRIPT_IMAGE, build_parser, main
 
@@ -28,7 +35,9 @@ class FakeVisionClient:
         model: str,
         system_prompt: str,
         user_prompt: str,
-        image_data_url: str,
+        image_data_urls: list[str],
+        image_detail: str,
+        max_output_tokens: int,
         timeout_seconds: float,
     ):
         self.calls.append(
@@ -36,7 +45,9 @@ class FakeVisionClient:
                 "model": model,
                 "system_prompt": system_prompt,
                 "user_prompt": user_prompt,
-                "image_data_url": image_data_url,
+                "image_data_urls": image_data_urls,
+                "image_detail": image_detail,
+                "max_output_tokens": max_output_tokens,
                 "timeout_seconds": timeout_seconds,
             }
         )
@@ -101,22 +112,31 @@ def test_prompt_contains_required_fields_and_verbatim_warning_rules() -> None:
     assert "not an alcohol label" in prompt_text
     assert "character-for-character" in prompt_text
     assert "Do not correct OCR mistakes" in prompt_text
+    assert "Do not use, copy, or guess from application data" in prompt_text
 
 
-def test_preprocessing_downscales_and_reencodes_jpeg() -> None:
+def test_preprocessing_downscales_reencodes_jpeg_and_includes_label_crop() -> None:
     fake_client = FakeVisionClient(structured_label())
 
     VisionService(client=fake_client).extract_label(make_image(width=3200, height=1600))
 
-    data_url = fake_client.calls[0]["image_data_url"]
-    assert isinstance(data_url, str)
-    assert data_url.startswith("data:image/jpeg;base64,")
-    encoded = data_url.split(",", 1)[1]
-    processed_bytes = base64.b64decode(encoded)
-    processed_image = Image.open(BytesIO(processed_bytes))
+    data_urls = fake_client.calls[0]["image_data_urls"]
+    assert isinstance(data_urls, list)
+    assert len(data_urls) == 2
 
+    processed_images = []
+    for data_url in data_urls:
+        assert data_url.startswith("data:image/jpeg;base64,")
+        encoded = data_url.split(",", 1)[1]
+        processed_bytes = base64.b64decode(encoded)
+        processed_image = Image.open(BytesIO(processed_bytes))
+        processed_images.append(processed_image)
     assert processed_image.format == "JPEG"
-    assert processed_image.size == (1600, 800)
+
+    assert max(processed_images[0].size) <= MAX_IMAGE_LONG_EDGE
+    assert max(processed_images[1].size) <= MAX_LABEL_CROP_LONG_EDGE
+    assert processed_images[1].size != processed_images[0].size
+    assert processed_images[1].size[1] > processed_images[0].size[1]
 
 
 def test_blurry_angled_glare_partial_response_returns_partial_data() -> None:
@@ -147,37 +167,34 @@ def test_non_label_response_returns_empty_label() -> None:
     assert result == ExtractedLabel()
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        TimeoutError("timed out"),
-        RuntimeError("api error"),
-        RuntimeError("refusal"),
-        ValueError("malformed output"),
-    ],
-)
-def test_client_errors_return_empty_label(error: Exception) -> None:
+def test_client_timeout_raises_typed_timeout_error() -> None:
+    fake_client = FakeVisionClient(error=TimeoutError("timed out"))
+
+    with pytest.raises(VisionTimeoutError):
+        VisionService(client=fake_client).extract_label(make_image())
+
+
+@pytest.mark.parametrize("error", [RuntimeError("api error"), RuntimeError("refusal")])
+def test_client_provider_errors_raise_extraction_error(error: Exception) -> None:
     fake_client = FakeVisionClient(error=error)
 
-    result = VisionService(client=fake_client).extract_label(make_image())
+    with pytest.raises(VisionExtractionError):
+        VisionService(client=fake_client).extract_label(make_image())
 
-    assert result == ExtractedLabel()
 
-
-def test_validation_error_returns_empty_label() -> None:
+def test_validation_error_raises_output_error() -> None:
     fake_client = FakeVisionClient({"brand_name": 123})
 
-    result = VisionService(client=fake_client).extract_label(make_image())
+    with pytest.raises(VisionOutputError):
+        VisionService(client=fake_client).extract_label(make_image())
 
-    assert result == ExtractedLabel()
 
-
-def test_corrupt_image_returns_empty_label_without_calling_client() -> None:
+def test_corrupt_image_raises_image_error_without_calling_client() -> None:
     fake_client = FakeVisionClient(structured_label(brand_name="Should not run"))
 
-    result = VisionService(client=fake_client).extract_label(b"not an image")
+    with pytest.raises(VisionImageError):
+        VisionService(client=fake_client).extract_label(b"not an image")
 
-    assert result == ExtractedLabel()
     assert fake_client.calls == []
 
 
@@ -190,6 +207,40 @@ def test_fake_client_does_not_require_api_key() -> None:
     service = VisionService(client=FakeVisionClient(structured_label()))
 
     assert service.extract_label(make_image()) == ExtractedLabel()
+
+
+def test_vision_service_passes_model_timeout_detail_and_output_limit() -> None:
+    fake_client = FakeVisionClient(structured_label())
+
+    VisionService(
+        client=fake_client,
+        model="test-model",
+        timeout_seconds=3.5,
+        image_detail="low",
+        max_output_tokens=321,
+    ).extract_label(make_image())
+
+    call = fake_client.calls[0]
+    assert call["model"] == "test-model"
+    assert call["timeout_seconds"] == 3.5
+    assert call["image_detail"] == "low"
+    assert call["max_output_tokens"] == 321
+
+
+def test_openai_client_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured_kwargs: dict[str, object] = {}
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs) -> None:
+            captured_kwargs.update(kwargs)
+
+    monkeypatch.setattr("openai.OpenAI", FakeOpenAI)
+
+    OpenAIStructuredVisionClient(api_key="test-key", timeout_seconds=3.5)
+
+    assert captured_kwargs["api_key"] == "test-key"
+    assert captured_kwargs["timeout"] == 3.5
+    assert captured_kwargs["max_retries"] == 0
 
 
 def test_checked_in_sample_image_exists_and_is_readable() -> None:
