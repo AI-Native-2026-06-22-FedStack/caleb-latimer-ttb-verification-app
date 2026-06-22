@@ -42,3 +42,4 @@ class FieldResult(BaseModel):
 class VerificationResult(BaseModel):
     verdict: VerificationVerdict
     results: list[FieldResult]
+    latency_ms: float | None = None
