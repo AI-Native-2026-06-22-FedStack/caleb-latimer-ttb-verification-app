@@ -52,7 +52,8 @@ Rules:
 - Return null when a field is not visible, hidden, blurry, cropped, glare-obscured, cut off, or unreadable.
 - If the image is not an alcohol label, return null for every field.
 - Do not infer, normalize, or expand abbreviations. Do not correct OCR mistakes.
-- For government_warning, copy exactly as visible, character-for-character, preserving case, punctuation, spacing, line breaks, and wording.
+- For government_warning, copy the exact visible words, case, punctuation, and wording.
+- For government_warning, convert visual line wrapping to single spaces; do not include newline characters unless a newline is part of the warning wording rather than layout.
 - If only part of government_warning is readable, return that readable text exactly as visible.
 """.strip()
 

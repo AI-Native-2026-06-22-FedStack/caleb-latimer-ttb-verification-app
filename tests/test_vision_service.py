@@ -111,7 +111,8 @@ def test_prompt_contains_required_fields_and_verbatim_warning_rules() -> None:
         assert field_name in prompt_text
     assert "null" in prompt_text
     assert "not an alcohol label" in prompt_text
-    assert "character-for-character" in prompt_text
+    assert "exact visible words, case, punctuation, and wording" in prompt_text
+    assert "convert visual line wrapping to single spaces" in prompt_text
     assert "Do not correct OCR mistakes" in prompt_text
     assert "Do not use, copy, or guess from application data" in prompt_text
 
