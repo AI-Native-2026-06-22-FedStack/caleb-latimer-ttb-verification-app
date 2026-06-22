@@ -1,6 +1,11 @@
 from dataclasses import dataclass
 from os import getenv
 
+from dotenv import load_dotenv
+
+
+load_dotenv(override=False)
+
 
 @dataclass(frozen=True)
 class Settings:
