@@ -5,6 +5,7 @@ from io import BytesIO
 import logging
 from os import getenv
 from pathlib import Path
+from threading import Lock
 from time import perf_counter
 from typing import Protocol
 
@@ -15,14 +16,14 @@ from app.comparison.models import ExtractedLabel
 from app.settings import settings
 
 DEFAULT_VISION_MODEL = "gpt-5.4-mini"
-DEFAULT_VISION_TIMEOUT_SECONDS = 3.5
+DEFAULT_VISION_TIMEOUT_SECONDS = 3.25
 DEFAULT_VISION_IMAGE_DETAIL = "auto"
 DEFAULT_VISION_MAX_OUTPUT_TOKENS = 450
 DEFAULT_SAMPLE_IMAGE = Path("samples/local-label.jpg")
 LOCAL_TEST_SAMPLE_IMAGE = Path("tests/samples/local-label.jpg")
-MAX_IMAGE_LONG_EDGE = 1024
-MAX_LABEL_CROP_LONG_EDGE = 1024
-JPEG_QUALITY = 72
+MAX_IMAGE_LONG_EDGE = 768
+MAX_LABEL_CROP_LONG_EDGE = 896
+JPEG_QUALITY = 65
 EXTRACTION_FIELD_NAMES = (
     "brand_name",
     "class_type",
@@ -145,6 +146,10 @@ class OpenAIStructuredVisionClient:
         return parsed
 
 
+_OPENAI_CLIENT_CACHE_LOCK = Lock()
+_OPENAI_CLIENT_CACHE: dict[tuple[str, float], OpenAIStructuredVisionClient] = {}
+
+
 class VisionService:
     def __init__(
         self,
@@ -227,7 +232,26 @@ class VisionService:
         if not resolved_api_key:
             raise VisionConfigurationError("VISION_API_KEY is required for the real VisionService.")
 
-        return OpenAIStructuredVisionClient(api_key=resolved_api_key, timeout_seconds=self.timeout_seconds)
+        return _cached_openai_client(api_key=resolved_api_key, timeout_seconds=self.timeout_seconds)
+
+
+def warm_default_openai_client() -> None:
+    VisionService()
+
+
+def clear_openai_client_cache_for_tests() -> None:
+    with _OPENAI_CLIENT_CACHE_LOCK:
+        _OPENAI_CLIENT_CACHE.clear()
+
+
+def _cached_openai_client(*, api_key: str, timeout_seconds: float) -> OpenAIStructuredVisionClient:
+    cache_key = (api_key, timeout_seconds)
+    with _OPENAI_CLIENT_CACHE_LOCK:
+        cached_client = _OPENAI_CLIENT_CACHE.get(cache_key)
+        if cached_client is None:
+            cached_client = OpenAIStructuredVisionClient(api_key=api_key, timeout_seconds=timeout_seconds)
+            _OPENAI_CLIENT_CACHE[cache_key] = cached_client
+        return cached_client
 
 
 def preprocess_image_to_data_url(image_bytes: bytes) -> str:

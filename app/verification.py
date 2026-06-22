@@ -28,19 +28,19 @@ logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 VERIFY_BUDGET_MS = 5000.0
-DEFAULT_VERIFY_DEADLINE_SECONDS = 4.5
+DEFAULT_VERIFY_DEADLINE_SECONDS = 4.0
 DEFAULT_BATCH_MAX_ITEMS = 5
-DEFAULT_BATCH_VERIFY_CONCURRENCY = 5
-DEFAULT_BATCH_VERIFY_DEADLINE_SECONDS = 5.0
+DEFAULT_BATCH_VERIFY_CONCURRENCY = 3
+DEFAULT_BATCH_VERIFY_DEADLINE_SECONDS = 4.8
 SUPPORTED_IMAGE_CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 REQUIRED_APPLICATION_FIELDS = tuple(ApplicationData.model_fields)
 FIELD_LABELS = {
     "brand_name": "Brand Name",
     "class_type": "Type of Product",
-    "producer_name": "Producer or bottler",
+    "producer_name": "Producer or Bottler",
     "country_of_origin": "Country",
-    "alcohol_by_volume": "Alcohol percentage",
-    "net_contents": "Bottle size",
+    "alcohol_by_volume": "Alcohol Percentage",
+    "net_contents": "Bottle Size",
     "government_warning": "Government Warning",
 }
 
@@ -256,12 +256,12 @@ async def _verify_application_image(
 ) -> VerificationResult | VerificationFailure:
     start = perf_counter()
     try:
-        vision_service = vision_service_factory()
-        extracted = await asyncio.wait_for(
+        vision_service, extracted = await asyncio.wait_for(
             run_in_threadpool(
-                vision_service.extract_label,
+                _extract_with_new_vision_service,
+                vision_service_factory,
                 image_bytes,
-                content_type=content_type,
+                content_type,
             ),
             timeout=_resolve_verify_deadline_seconds(),
         )
@@ -338,6 +338,15 @@ async def _verify_application_image(
     result.vision_model = vision_model_name(vision_service)
     _log_latency(elapsed_ms=elapsed_ms, verdict=result.verdict)
     return result
+
+
+def _extract_with_new_vision_service(
+    vision_service_factory: VisionServiceFactory,
+    image_bytes: bytes,
+    content_type: str,
+) -> tuple[VisionServiceProtocol, ExtractedLabel]:
+    vision_service = vision_service_factory()
+    return vision_service, vision_service.extract_label(image_bytes, content_type=content_type)
 
 
 async def _verify_batch_item(

@@ -8,7 +8,17 @@ from types import ModuleType
 import dotenv
 
 
-SETTINGS_ENV_KEYS = ("APP_ENV", "VISION_API_KEY", "VISION_MODEL", "VISION_TIMEOUT_SECONDS")
+SETTINGS_ENV_KEYS = (
+    "APP_ENV",
+    "VISION_API_KEY",
+    "VISION_MODEL",
+    "VISION_TIMEOUT_SECONDS",
+    "VISION_IMAGE_DETAIL",
+    "VISION_MAX_OUTPUT_TOKENS",
+    "VERIFY_DEADLINE_SECONDS",
+    "BATCH_VERIFY_CONCURRENCY",
+    "BATCH_VERIFY_DEADLINE_SECONDS",
+)
 
 
 def import_fresh_settings_module() -> ModuleType:
@@ -61,6 +71,28 @@ def test_dotenv_does_not_override_existing_process_environment(monkeypatch) -> N
         settings_module = import_fresh_settings_module()
 
         assert settings_module.settings.app_env == "process-env"
+    finally:
+        sys.modules.pop("app.settings", None)
+        if original_module is not None:
+            sys.modules["app.settings"] = original_module
+
+
+def test_settings_defaults_use_fast_vision_budget_values(monkeypatch) -> None:
+    original_module = sys.modules.pop("app.settings", None)
+    for key in SETTINGS_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *, override=False: False)
+
+    try:
+        settings_module = import_fresh_settings_module()
+
+        assert settings_module.settings.vision_timeout_seconds == "3.25"
+        assert settings_module.settings.vision_image_detail == "auto"
+        assert settings_module.settings.vision_max_output_tokens == "450"
+        assert settings_module.settings.verify_deadline_seconds == "4.0"
+        assert settings_module.settings.batch_verify_concurrency == "3"
+        assert settings_module.settings.batch_verify_deadline_seconds == "4.8"
     finally:
         sys.modules.pop("app.settings", None)
         if original_module is not None:

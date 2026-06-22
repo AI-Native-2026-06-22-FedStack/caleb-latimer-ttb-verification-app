@@ -19,6 +19,7 @@ from app.vision.service import (
     VisionOutputError,
     VisionService,
     VisionTimeoutError,
+    clear_openai_client_cache_for_tests,
 )
 from scripts.extract_label import DEFAULT_SCRIPT_IMAGE, build_parser, main
 
@@ -247,6 +248,18 @@ def test_vision_service_passes_model_timeout_detail_and_output_limit() -> None:
     assert call["max_output_tokens"] == 321
 
 
+def test_vision_service_defaults_to_compact_image_detail_and_output_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VISION_IMAGE_DETAIL", "auto")
+    monkeypatch.setenv("VISION_MAX_OUTPUT_TOKENS", "450")
+    fake_client = FakeVisionClient(structured_label())
+
+    VisionService(client=fake_client).extract_label(make_image())
+
+    call = fake_client.calls[0]
+    assert call["image_detail"] == "auto"
+    assert call["max_output_tokens"] == 450
+
+
 def test_openai_client_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     captured_kwargs: dict[str, object] = {}
 
@@ -261,6 +274,27 @@ def test_openai_client_disables_retries(monkeypatch: pytest.MonkeyPatch) -> None
     assert captured_kwargs["api_key"] == "test-key"
     assert captured_kwargs["timeout"] == 3.5
     assert captured_kwargs["max_retries"] == 0
+
+
+def test_vision_service_reuses_cached_openai_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    created_clients: list[object] = []
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs) -> None:
+            created_clients.append(self)
+            self.kwargs = kwargs
+
+    monkeypatch.setattr("openai.OpenAI", FakeOpenAI)
+    clear_openai_client_cache_for_tests()
+
+    try:
+        first_service = VisionService(api_key="test-key", timeout_seconds=3.25)
+        second_service = VisionService(api_key="test-key", timeout_seconds=3.25)
+
+        assert len(created_clients) == 1
+        assert first_service._client is second_service._client
+    finally:
+        clear_openai_client_cache_for_tests()
 
 
 def test_checked_in_sample_image_exists_and_is_readable() -> None:

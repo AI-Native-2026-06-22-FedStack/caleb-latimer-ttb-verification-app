@@ -13,3 +13,15 @@ services:
         value: 0.11.23
       - key: APP_ENV
         value: production
+      - key: VISION_IMAGE_DETAIL
+        value: auto
+      - key: VISION_MAX_OUTPUT_TOKENS
+        value: "450"
+      - key: VISION_TIMEOUT_SECONDS
+        value: "3.25"
+      - key: VERIFY_DEADLINE_SECONDS
+        value: "4.0"
+      - key: BATCH_VERIFY_CONCURRENCY
+        value: "3"
+      - key: BATCH_VERIFY_DEADLINE_SECONDS
+        value: "4.8"

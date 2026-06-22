@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from app.vision.service import EXTRACTION_FIELD_NAMES
 import argparse
 import mimetypes
 from os import environ
@@ -9,9 +9,6 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-
-from app.vision.service import EXTRACTION_FIELD_NAMES
-
 
 DEFAULT_SCRIPT_IMAGE = Path("tests/samples/local-label.jpg")
 

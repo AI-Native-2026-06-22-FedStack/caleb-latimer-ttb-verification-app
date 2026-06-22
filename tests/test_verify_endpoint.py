@@ -43,6 +43,18 @@ class SlowVisionService:
         return MOCK_EXTRACTED_LABEL.model_copy()
 
 
+class SlowVisionServiceFactory:
+    def __init__(self, *, sleep_seconds: float, service: object) -> None:
+        self.sleep_seconds = sleep_seconds
+        self.service = service
+        self.calls = 0
+
+    def __call__(self):
+        self.calls += 1
+        time.sleep(self.sleep_seconds)
+        return self.service
+
+
 class TrackingVisionService:
     model = "tracking-test-model"
 
@@ -472,6 +484,22 @@ def test_endpoint_deadline_returns_504_under_five_seconds(
     assert response.status_code == 504
     assert response.json()["error"]["code"] == "vision_timeout"
     assert response.json()["latency_ms"] < 5000
+    assert "results" not in response.json()
+
+
+def test_endpoint_deadline_includes_vision_service_construction(
+    sample_image_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = SlowVisionServiceFactory(sleep_seconds=0.2, service=MockVisionService())
+    app.dependency_overrides[get_vision_service] = lambda: factory
+    monkeypatch.setattr("app.verification._resolve_verify_deadline_seconds", lambda: 0.01)
+
+    response = post_verify(image_bytes=sample_image_bytes)
+
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "vision_timeout"
+    assert response.json()["latency_ms"] < 100
     assert "results" not in response.json()
 
 
