@@ -16,6 +16,9 @@ class Settings:
     vision_image_detail: str = getenv("VISION_IMAGE_DETAIL", "high")
     vision_max_output_tokens: str = getenv("VISION_MAX_OUTPUT_TOKENS", "600")
     verify_deadline_seconds: str = getenv("VERIFY_DEADLINE_SECONDS", "4.5")
+    batch_max_items: str = getenv("BATCH_MAX_ITEMS", "5")
+    batch_verify_concurrency: str = getenv("BATCH_VERIFY_CONCURRENCY", "5")
+    batch_verify_deadline_seconds: str = getenv("BATCH_VERIFY_DEADLINE_SECONDS", "5.0")
 
 
 settings = Settings()

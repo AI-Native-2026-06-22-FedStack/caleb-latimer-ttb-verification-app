@@ -9,70 +9,103 @@
   <body>
     <main class="page-shell">
       <section class="intro" aria-labelledby="app-title">
-        <p class="eyebrow">Single label check</p>
+        <p class="eyebrow">Label checks</p>
         <h1 id="app-title">TTB Label Verification</h1>
       </section>
+
+      <div class="mode-switch" aria-label="Choose check type">
+        <button id="single-mode-button" class="mode-button mode-button-active" type="button" aria-pressed="true">
+          Single Label
+        </button>
+        <button id="batch-mode-button" class="mode-button" type="button" aria-pressed="false">
+          Batch
+        </button>
+      </div>
 
       <section id="error-summary" class="message message-error" tabindex="-1" hidden></section>
       <section id="loading-message" class="message message-loading" aria-live="polite" hidden>
         Reading the label. This may take a few seconds.
       </section>
 
-      <form id="verify-form" class="verify-form" novalidate>
-        <section class="form-section" aria-labelledby="photo-heading">
-          <h2 id="photo-heading">Label Image File</h2>
-          <label class="file-picker" for="image">
-            <span class="file-picker-title">Choose Label Image</span>
-            <span class="file-picker-note">JPEG, PNG, or WebP</span>
-          </label>
-          <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
-          <div id="image-preview" class="image-preview" hidden>
-            <img id="preview-image" alt="Selected label preview">
-            <p id="preview-details"></p>
-          </div>
-        </section>
+      <section id="single-panel">
+        <form id="verify-form" class="verify-form" novalidate>
+          <section class="form-section" aria-labelledby="photo-heading">
+            <h2 id="photo-heading">Label Image File</h2>
+            <label class="file-picker" for="image">
+              <span class="file-picker-title">Choose Label Image</span>
+              <span class="file-picker-note">JPEG, PNG, or WebP</span>
+            </label>
+            <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+            <div id="image-preview" class="image-preview" hidden>
+              <img id="preview-image" alt="Selected label preview">
+              <p id="preview-details"></p>
+            </div>
+          </section>
 
-        <section class="form-section" aria-labelledby="details-heading">
-          <h2 id="details-heading">Application Details</h2>
-          <div class="field-grid">
-            <label class="field">
-              <span>Brand Name</span>
-              <input id="brand_name" name="brand_name" type="text" autocomplete="off" required>
+          <section class="form-section" aria-labelledby="details-heading">
+            <h2 id="details-heading">Application Details</h2>
+            <div class="field-grid">
+              <label class="field">
+                <span>Brand Name</span>
+                <input id="brand_name" name="brand_name" type="text" autocomplete="off" required>
+              </label>
+              <label class="field">
+                <span>Type of Product</span>
+                <input id="class_type" name="class_type" type="text" autocomplete="off" required>
+              </label>
+              <label class="field">
+                <span>Producer or bottler</span>
+                <input id="producer_name" name="producer_name" type="text" autocomplete="off" required>
+              </label>
+              <label class="field">
+                <span>Country</span>
+                <input id="country_of_origin" name="country_of_origin" type="text" autocomplete="off" required>
+              </label>
+              <label class="field">
+                <span>Alcohol percentage</span>
+                <input id="alcohol_by_volume" name="alcohol_by_volume" type="text" autocomplete="off" required>
+              </label>
+              <label class="field">
+                <span>Bottle size</span>
+                <input id="net_contents" name="net_contents" type="text" autocomplete="off" required>
+              </label>
+            </div>
+            <label class="field field-wide">
+              <span>Government Warning</span>
+              <textarea id="government_warning" name="government_warning" rows="5" required></textarea>
             </label>
-            <label class="field">
-              <span>Type of Product</span>
-              <input id="class_type" name="class_type" type="text" autocomplete="off" required>
-            </label>
-            <label class="field">
-              <span>Producer or bottler</span>
-              <input id="producer_name" name="producer_name" type="text" autocomplete="off" required>
-            </label>
-            <label class="field">
-              <span>Country</span>
-              <input id="country_of_origin" name="country_of_origin" type="text" autocomplete="off" required>
-            </label>
-            <label class="field">
-              <span>Alcohol percentage</span>
-              <input id="alcohol_by_volume" name="alcohol_by_volume" type="text" autocomplete="off" required>
-            </label>
-            <label class="field">
-              <span>Bottle size</span>
-              <input id="net_contents" name="net_contents" type="text" autocomplete="off" required>
-            </label>
-          </div>
-          <label class="field field-wide">
-            <span>Government Warning</span>
-            <textarea id="government_warning" name="government_warning" rows="5" required></textarea>
-          </label>
-        </section>
+          </section>
 
-        <div class="form-actions">
-          <button id="submit-button" class="submit-button" type="submit">Check Label</button>
-          <button id="reset-button" class="reset-button" type="reset">Reset</button>
+          <div class="form-actions">
+            <button id="submit-button" class="submit-button" type="submit">Check Label</button>
+            <button id="reset-button" class="reset-button" type="reset">Reset</button>
+          </div>
+        </form>
+
+        <section id="results" class="results" aria-live="polite" hidden></section>
+      </section>
+
+      <section id="batch-panel" hidden>
+        <div class="batch-header">
+          <h2>Batch Labels</h2>
+          <button id="add-batch-item-button" class="secondary-button" type="button">Add Label</button>
         </div>
-      </form>
 
-      <section id="results" class="results" aria-live="polite" hidden></section>
+        <form id="batch-form" class="batch-form" novalidate>
+          <div id="batch-cards" class="batch-cards"></div>
+          <div class="form-actions batch-actions">
+            <button id="batch-submit-button" class="submit-button" type="submit">Check Batch</button>
+            <button id="batch-reset-button" class="reset-button" type="reset">Reset Batch</button>
+          </div>
+        </form>
+
+        <section id="batch-progress" class="message message-loading batch-progress" aria-live="polite" hidden>
+          Checking labels. Results will appear below.
+          <div class="progress-bar" aria-hidden="true"><span></span></div>
+        </section>
+
+        <section id="batch-results" class="results" aria-live="polite" hidden></section>
+      </section>
     </main>
     <script src="/static/app.js" defer></script>
   </body>

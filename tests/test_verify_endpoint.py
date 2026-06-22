@@ -1,6 +1,7 @@
 import json
 import logging
 from pathlib import Path
+import threading
 import time
 
 import pytest
@@ -39,6 +40,45 @@ class SlowVisionService:
         del image_bytes, content_type
         self.calls += 1
         time.sleep(self.sleep_seconds)
+        return MOCK_EXTRACTED_LABEL.model_copy()
+
+
+class TrackingVisionService:
+    model = "tracking-test-model"
+
+    def __init__(self, sleep_seconds: float = 0.05) -> None:
+        self.sleep_seconds = sleep_seconds
+        self.calls = 0
+        self.current_calls = 0
+        self.max_concurrent_calls = 0
+        self.lock = threading.Lock()
+
+    def extract_label(self, image_bytes: bytes, content_type: str | None = None) -> ExtractedLabel:
+        del image_bytes, content_type
+        with self.lock:
+            self.calls += 1
+            self.current_calls += 1
+            self.max_concurrent_calls = max(self.max_concurrent_calls, self.current_calls)
+        try:
+            time.sleep(self.sleep_seconds)
+            return MOCK_EXTRACTED_LABEL.model_copy()
+        finally:
+            with self.lock:
+                self.current_calls -= 1
+
+
+class BytesMappedVisionService:
+    model = "bytes-mapped-test-model"
+
+    def __init__(self, failures: set[bytes] | None = None) -> None:
+        self.failures = failures or set()
+        self.calls: list[bytes] = []
+
+    def extract_label(self, image_bytes: bytes, content_type: str | None = None) -> ExtractedLabel:
+        del content_type
+        self.calls.append(image_bytes)
+        if image_bytes in self.failures:
+            raise VisionExtractionError("cannot read this image")
         return MOCK_EXTRACTED_LABEL.model_copy()
 
 
@@ -84,6 +124,32 @@ def post_verify(
         "/verify",
         data={"application_data": application_data},
         files={"image": ("local-label.jpg", image_bytes, image_content_type)},
+    )
+
+
+def post_verify_batch(
+    *,
+    image_bytes_list: list[bytes],
+    application_payloads: list[dict[str, object]] | str | None = None,
+    image_content_types: list[str] | None = None,
+    filenames: list[str] | None = None,
+):
+    payloads = (
+        [valid_application_payload() for _ in image_bytes_list]
+        if application_payloads is None
+        else application_payloads
+    )
+    application_data = payloads if isinstance(payloads, str) else json.dumps(payloads)
+    content_types = image_content_types or ["image/jpeg"] * len(image_bytes_list)
+    uploaded_filenames = filenames or [f"label-{index + 1}.jpg" for index in range(len(image_bytes_list))]
+    files = [
+        ("images", (uploaded_filenames[index], image_bytes, content_types[index]))
+        for index, image_bytes in enumerate(image_bytes_list)
+    ]
+    return client.post(
+        "/verify/batch",
+        data={"application_data": application_data},
+        files=files,
     )
 
 
@@ -373,3 +439,206 @@ def test_verify_logs_five_second_budget_warning(
     assert response.status_code == 200
     assert response.json()["latency_ms"] == 5250.0
     assert "Verification exceeded 5-second budget: 5250.00 ms." in caplog.text
+
+
+def test_verify_batch_processes_three_labels_and_preserves_order(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = post_verify_batch(image_bytes_list=[sample_image_bytes, b"second-image", b"third-image"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"] == {"total": 3, "passed": 3, "needs_review": 0, "errors": 0}
+    assert [item["index"] for item in body["results"]] == [0, 1, 2]
+    assert [item["filename"] for item in body["results"]] == ["label-1.jpg", "label-2.jpg", "label-3.jpg"]
+    assert {item["status"] for item in body["results"]} == {"PASS"}
+    assert all(item["result"]["verdict"] == "PASS" for item in body["results"])
+    assert all(len(item["result"]["results"]) == 7 for item in body["results"])
+    assert len(service.calls) == 3
+
+
+def test_verify_batch_summary_counts_pass_review_and_item_error(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+    payloads = [
+        valid_application_payload(),
+        valid_application_payload(brand_name="Different Brand"),
+        valid_application_payload(brand_name=" "),
+    ]
+
+    response = post_verify_batch(
+        image_bytes_list=[sample_image_bytes, b"second-image", b"third-image"],
+        application_payloads=payloads,
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"] == {"total": 3, "passed": 1, "needs_review": 1, "errors": 1}
+    assert [item["status"] for item in body["results"]] == ["PASS", "NEEDS_REVIEW", "ERROR"]
+    assert body["results"][1]["result"]["verdict"] == "NEEDS_REVIEW"
+    brand_result = next(
+        result for result in body["results"][1]["result"]["results"] if result["field"] == "brand_name"
+    )
+    assert brand_result["expected"] == "Different Brand"
+    assert brand_result["actual"] == "Caleb's Reserve"
+    assert body["results"][2]["error"]["code"] == "invalid_application_data"
+    assert "brand_name must not be blank." in body["results"][2]["error"]["details"]
+    assert len(service.calls) == 2
+
+
+def test_verify_batch_isolates_provider_error_to_one_item() -> None:
+    service = BytesMappedVisionService(failures={b"bad-image"})
+    override_vision_service(service)
+
+    response = post_verify_batch(image_bytes_list=[b"first-image", b"bad-image", b"third-image"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0, "errors": 1}
+    assert [item["status"] for item in body["results"]] == ["PASS", "ERROR", "PASS"]
+    assert body["results"][1]["error"]["code"] == "vision_extraction_failed"
+    assert "Traceback" not in response.text
+    assert len(service.calls) == 3
+
+
+def test_verify_batch_isolates_bad_file_type_to_one_item(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = post_verify_batch(
+        image_bytes_list=[sample_image_bytes, b"not-an-image", b"third-image"],
+        image_content_types=["image/jpeg", "text/plain", "image/png"],
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0, "errors": 1}
+    assert [item["status"] for item in body["results"]] == ["PASS", "ERROR", "PASS"]
+    assert body["results"][1]["error"]["code"] == "unsupported_image_type"
+    assert len(service.calls) == 2
+
+
+def test_verify_batch_runs_labels_concurrently(sample_image_bytes: bytes) -> None:
+    service = SlowVisionService(sleep_seconds=0.2)
+    override_vision_service(service)
+    start = time.perf_counter()
+
+    response = post_verify_batch(
+        image_bytes_list=[sample_image_bytes, b"second-image", b"third-image"],
+    )
+
+    elapsed_seconds = time.perf_counter() - start
+    assert response.status_code == 200
+    assert response.json()["summary"]["passed"] == 3
+    assert elapsed_seconds < 0.5
+    assert service.calls == 3
+
+
+def test_verify_batch_bounds_concurrency(
+    sample_image_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = TrackingVisionService(sleep_seconds=0.05)
+    override_vision_service(service)
+    monkeypatch.setattr("app.verification._resolve_batch_verify_concurrency", lambda: 2)
+
+    response = post_verify_batch(
+        image_bytes_list=[sample_image_bytes, b"two", b"three", b"four", b"five"],
+    )
+
+    assert response.status_code == 200
+    assert response.json()["summary"]["passed"] == 5
+    assert service.calls == 5
+    assert service.max_concurrent_calls <= 2
+
+
+def test_verify_batch_deadline_returns_item_timeouts(
+    sample_image_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = SlowVisionService(sleep_seconds=0.2)
+    override_vision_service(service)
+    monkeypatch.setattr("app.verification._resolve_batch_deadline_seconds", lambda: 0.01)
+
+    response = post_verify_batch(image_bytes_list=[sample_image_bytes, b"second-image", b"third-image"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"] == {"total": 3, "passed": 0, "needs_review": 0, "errors": 3}
+    assert {item["error"]["code"] for item in body["results"]} == {"vision_timeout"}
+    assert body["latency_ms"] < 5000
+
+
+def test_verify_batch_malformed_request_returns_readable_422(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = post_verify_batch(image_bytes_list=[sample_image_bytes], application_payloads="{bad json")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_application_data"
+    assert response.json()["error"]["details"] == ["application_data must be a JSON array."]
+    assert service.calls == []
+
+
+def test_verify_batch_non_array_application_data_returns_readable_422(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = post_verify_batch(
+        image_bytes_list=[sample_image_bytes],
+        application_payloads=json.dumps(valid_application_payload()),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_application_data"
+    assert "application_data must contain one object for each image." in response.json()["error"]["details"]
+    assert service.calls == []
+
+
+def test_verify_batch_count_mismatch_returns_readable_422(sample_image_bytes: bytes) -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = post_verify_batch(
+        image_bytes_list=[sample_image_bytes],
+        application_payloads=[valid_application_payload(), valid_application_payload()],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "batch_count_mismatch"
+    assert "1 image(s) were uploaded, but application_data contains 2 item(s)." in response.json()["error"]["details"]
+    assert service.calls == []
+
+
+def test_verify_batch_too_many_labels_returns_readable_422() -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = post_verify_batch(
+        image_bytes_list=[b"one", b"two", b"three", b"four", b"five", b"six"],
+        application_payloads=[valid_application_payload() for _ in range(6)],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "batch_too_large"
+    assert "6 images were uploaded; maximum is 5." in response.json()["error"]["details"]
+    assert service.calls == []
+
+
+def test_verify_batch_empty_submission_returns_readable_422_without_calling_vision() -> None:
+    service = MockVisionService()
+    override_vision_service(service)
+
+    response = client.post("/verify/batch")
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": {
+            "code": "invalid_request",
+            "message": "Upload at least one image and matching application data.",
+            "details": ["images is required.", "application_data is required."],
+        }
+    }
+    assert service.calls == []

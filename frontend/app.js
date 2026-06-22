@@ -1,14 +1,15 @@
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_BATCH_ITEMS = 5;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const FIELDS = [
-  { key: "brand_name", label: "Brand Name" },
-  { key: "class_type", label: "Type of Product" },
-  { key: "producer_name", label: "Producer or bottler" },
-  { key: "country_of_origin", label: "Country" },
-  { key: "alcohol_by_volume", label: "Alcohol percentage" },
-  { key: "net_contents", label: "Bottle size" },
-  { key: "government_warning", label: "Government Warning" },
+  { key: "brand_name", label: "Brand Name", kind: "input" },
+  { key: "class_type", label: "Type of Product", kind: "input" },
+  { key: "producer_name", label: "Producer or bottler", kind: "input" },
+  { key: "country_of_origin", label: "Country", kind: "input" },
+  { key: "alcohol_by_volume", label: "Alcohol percentage", kind: "input" },
+  { key: "net_contents", label: "Bottle size", kind: "input" },
+  { key: "government_warning", label: "Government Warning", kind: "textarea" },
 ];
 
 const MESSAGE_TRANSLATIONS = {
@@ -21,28 +22,46 @@ const MESSAGE_TRANSLATIONS = {
     "The warning text is not exactly the same.",
 };
 
-const form = document.querySelector("#verify-form");
+const singleModeButton = document.querySelector("#single-mode-button");
+const batchModeButton = document.querySelector("#batch-mode-button");
+const singlePanel = document.querySelector("#single-panel");
+const batchPanel = document.querySelector("#batch-panel");
+const errorSummary = document.querySelector("#error-summary");
+
+const singleForm = document.querySelector("#verify-form");
 const imageInput = document.querySelector("#image");
 const previewWrapper = document.querySelector("#image-preview");
 const previewImage = document.querySelector("#preview-image");
 const previewDetails = document.querySelector("#preview-details");
-const errorSummary = document.querySelector("#error-summary");
 const loadingMessage = document.querySelector("#loading-message");
 const results = document.querySelector("#results");
 const submitButton = document.querySelector("#submit-button");
 const resetButton = document.querySelector("#reset-button");
 
+const batchForm = document.querySelector("#batch-form");
+const batchCards = document.querySelector("#batch-cards");
+const addBatchItemButton = document.querySelector("#add-batch-item-button");
+const batchSubmitButton = document.querySelector("#batch-submit-button");
+const batchProgress = document.querySelector("#batch-progress");
+const batchResults = document.querySelector("#batch-results");
+
 let previewUrl = null;
+let batchNextId = 1;
+let batchProgressTimer = null;
+const batchPreviewUrls = new Map();
+
+singleModeButton.addEventListener("click", () => setMode("single"));
+batchModeButton.addEventListener("click", () => setMode("batch"));
 
 imageInput.addEventListener("change", () => {
   clearError();
   showImagePreview();
 });
 
-form.addEventListener("submit", async (event) => {
+singleForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  const validationErrors = validateForm();
+  const validationErrors = validateSingleForm();
   if (validationErrors.length > 0) {
     showError("Please fix these items before checking the label.", validationErrors);
     return;
@@ -51,7 +70,7 @@ form.addEventListener("submit", async (event) => {
   await submitVerification();
 });
 
-form.addEventListener("reset", () => {
+singleForm.addEventListener("reset", () => {
   if (previewUrl) {
     URL.revokeObjectURL(previewUrl);
     previewUrl = null;
@@ -68,6 +87,46 @@ form.addEventListener("reset", () => {
     submitButton.textContent = "Check Label";
   }, 0);
 });
+
+addBatchItemButton.addEventListener("click", () => {
+  clearError();
+  addBatchCard();
+});
+
+batchForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const items = collectBatchItems();
+  const validationErrors = validateBatchItems(items);
+  if (validationErrors.length > 0) {
+    showError("Please fix these items before checking the batch.", validationErrors);
+    return;
+  }
+
+  await submitBatchVerification(items);
+});
+
+batchForm.addEventListener("reset", (event) => {
+  event.preventDefault();
+  resetBatchCards();
+  clearError();
+  batchResults.hidden = true;
+  batchResults.replaceChildren();
+  batchProgress.hidden = true;
+});
+
+resetBatchCards();
+
+function setMode(mode) {
+  const singleActive = mode === "single";
+  singlePanel.hidden = !singleActive;
+  batchPanel.hidden = singleActive;
+  singleModeButton.classList.toggle("mode-button-active", singleActive);
+  batchModeButton.classList.toggle("mode-button-active", !singleActive);
+  singleModeButton.setAttribute("aria-pressed", String(singleActive));
+  batchModeButton.setAttribute("aria-pressed", String(!singleActive));
+  clearError();
+}
 
 function showImagePreview() {
   const file = selectedImage();
@@ -94,23 +153,9 @@ function selectedImage() {
   return imageInput.files && imageInput.files.length > 0 ? imageInput.files[0] : null;
 }
 
-function validateForm() {
+function validateSingleForm() {
   const errors = [];
-  const file = selectedImage();
-
-  if (!file) {
-    errors.push("Choose a label image.");
-  } else {
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      errors.push("Use a JPEG, PNG, or WebP photo.");
-    }
-    if (file.size === 0) {
-      errors.push("Choose a photo that is not empty.");
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      errors.push("The photo is too large. Choose a smaller photo.");
-    }
-  }
+  validateImage(selectedImage(), "Label").forEach((error) => errors.push(error));
 
   for (const field of FIELDS) {
     const value = fieldElement(field.key).value.trim();
@@ -123,7 +168,7 @@ function validateForm() {
 }
 
 async function submitVerification() {
-  setLoading(true);
+  setSingleLoading(true);
   clearError();
   results.hidden = true;
   results.replaceChildren();
@@ -151,12 +196,285 @@ async function submitVerification() {
       error instanceof Error ? error.message : "Network error.",
     ]);
   } finally {
-    setLoading(false);
+    setSingleLoading(false);
   }
 }
 
 function applicationData() {
   return Object.fromEntries(FIELDS.map((field) => [field.key, fieldElement(field.key).value.trim()]));
+}
+
+function addBatchCard() {
+  if (batchCards.children.length >= MAX_BATCH_ITEMS) {
+    showError(`You can check up to ${MAX_BATCH_ITEMS} labels at one time.`);
+    return;
+  }
+
+  const id = String(batchNextId);
+  batchNextId += 1;
+  const card = createBatchCard(id);
+  batchCards.appendChild(card);
+  updateBatchCardNumbers();
+}
+
+function createBatchCard(id) {
+  const card = document.createElement("article");
+  card.className = "batch-card";
+  card.dataset.batchId = id;
+
+  const header = document.createElement("header");
+  header.className = "batch-card-header";
+
+  const title = document.createElement("h3");
+  title.innerHTML = 'Label <span class="batch-card-number"></span>';
+
+  const removeButton = document.createElement("button");
+  removeButton.className = "remove-button";
+  removeButton.type = "button";
+  removeButton.textContent = "Remove";
+  removeButton.addEventListener("click", () => removeBatchCard(card));
+
+  header.append(title, removeButton);
+
+  const imageSection = document.createElement("section");
+  imageSection.className = "form-section";
+
+  const imageHeading = document.createElement("h4");
+  imageHeading.textContent = "Label Image File";
+
+  const imageId = `batch-${id}-image`;
+  const imageLabel = document.createElement("label");
+  imageLabel.className = "file-picker";
+  imageLabel.setAttribute("for", imageId);
+  imageLabel.innerHTML = '<span class="file-picker-title">Choose Label Image</span><span class="file-picker-note">JPEG, PNG, or WebP</span>';
+
+  const imageField = document.createElement("input");
+  imageField.id = imageId;
+  imageField.className = "batch-image-input";
+  imageField.name = "images";
+  imageField.type = "file";
+  imageField.accept = "image/jpeg,image/png,image/webp";
+  imageField.addEventListener("change", () => {
+    clearError();
+    showBatchImagePreview(card);
+  });
+
+  const preview = document.createElement("div");
+  preview.className = "image-preview";
+  preview.hidden = true;
+  preview.innerHTML = '<img alt="Selected label preview"><p></p>';
+
+  imageSection.append(imageHeading, imageLabel, imageField, preview);
+
+  const detailsSection = document.createElement("section");
+  detailsSection.className = "form-section";
+
+  const detailsHeading = document.createElement("h4");
+  detailsHeading.textContent = "Application Details";
+
+  const fieldGrid = document.createElement("div");
+  fieldGrid.className = "field-grid";
+  for (const field of FIELDS.filter((item) => item.key !== "government_warning")) {
+    fieldGrid.appendChild(createBatchField(id, field));
+  }
+
+  detailsSection.append(detailsHeading, fieldGrid, createBatchField(id, FIELDS.find((field) => field.key === "government_warning")));
+  card.append(header, imageSection, detailsSection);
+  return card;
+}
+
+function createBatchField(id, field) {
+  const wrapper = document.createElement("label");
+  wrapper.className = field.key === "government_warning" ? "field field-wide" : "field";
+
+  const label = document.createElement("span");
+  label.textContent = field.label;
+
+  const control =
+    field.kind === "textarea" ? document.createElement("textarea") : document.createElement("input");
+  control.id = `batch-${id}-${field.key}`;
+  control.dataset.field = field.key;
+  control.name = field.key;
+  control.required = true;
+  if (field.kind === "textarea") {
+    control.rows = 5;
+  } else {
+    control.type = "text";
+    control.autocomplete = "off";
+  }
+
+  wrapper.append(label, control);
+  return wrapper;
+}
+
+function removeBatchCard(card) {
+  if (batchCards.children.length <= 1) {
+    return;
+  }
+
+  revokeBatchPreviewUrl(card.dataset.batchId);
+  card.remove();
+  clearError();
+  updateBatchCardNumbers();
+}
+
+function resetBatchCards() {
+  clearBatchPreviewUrls();
+  batchCards.replaceChildren();
+  batchNextId = 1;
+  addBatchCard();
+  batchSubmitButton.textContent = "Check Batch";
+}
+
+function updateBatchCardNumbers() {
+  const cards = Array.from(batchCards.querySelectorAll(".batch-card"));
+  cards.forEach((card, index) => {
+    card.querySelector(".batch-card-number").textContent = String(index + 1);
+    card.querySelector(".remove-button").disabled = cards.length === 1;
+  });
+  addBatchItemButton.disabled = cards.length >= MAX_BATCH_ITEMS;
+}
+
+function showBatchImagePreview(card) {
+  const id = card.dataset.batchId;
+  const file = selectedBatchImage(card);
+  const preview = card.querySelector(".image-preview");
+  const image = preview.querySelector("img");
+  const details = preview.querySelector("p");
+
+  revokeBatchPreviewUrl(id);
+
+  if (!file) {
+    preview.hidden = true;
+    image.removeAttribute("src");
+    details.textContent = "";
+    return;
+  }
+
+  const url = URL.createObjectURL(file);
+  batchPreviewUrls.set(id, url);
+  image.src = url;
+  details.textContent = `${file.name} (${formatFileSize(file.size)})`;
+  preview.hidden = false;
+}
+
+function selectedBatchImage(card) {
+  const input = card.querySelector(".batch-image-input");
+  return input.files && input.files.length > 0 ? input.files[0] : null;
+}
+
+function revokeBatchPreviewUrl(id) {
+  const url = batchPreviewUrls.get(id);
+  if (url) {
+    URL.revokeObjectURL(url);
+    batchPreviewUrls.delete(id);
+  }
+}
+
+function clearBatchPreviewUrls() {
+  for (const url of batchPreviewUrls.values()) {
+    URL.revokeObjectURL(url);
+  }
+  batchPreviewUrls.clear();
+}
+
+function collectBatchItems() {
+  return Array.from(batchCards.querySelectorAll(".batch-card")).map((card, index) => {
+    const data = {};
+    for (const field of FIELDS) {
+      data[field.key] = card.querySelector(`[data-field="${field.key}"]`).value.trim();
+    }
+
+    return {
+      index,
+      card,
+      file: selectedBatchImage(card),
+      data,
+    };
+  });
+}
+
+function validateBatchItems(items) {
+  const errors = [];
+  if (items.length === 0) {
+    errors.push("Add at least one label.");
+  }
+  if (items.length > MAX_BATCH_ITEMS) {
+    errors.push(`Check no more than ${MAX_BATCH_ITEMS} labels at one time.`);
+  }
+
+  for (const item of items) {
+    const labelName = `Label ${item.index + 1}`;
+    validateImage(item.file, labelName).forEach((error) => errors.push(error));
+
+    for (const field of FIELDS) {
+      if (!item.data[field.key]) {
+        errors.push(`${labelName}: ${field.label} is required.`);
+      }
+    }
+  }
+
+  return errors;
+}
+
+function validateImage(file, labelName) {
+  const errors = [];
+  if (!file) {
+    errors.push(`${labelName}: choose a label image.`);
+    return errors;
+  }
+  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+    errors.push(`${labelName}: use a JPEG, PNG, or WebP photo.`);
+  }
+  if (file.size === 0) {
+    errors.push(`${labelName}: choose a photo that is not empty.`);
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    errors.push(`${labelName}: the photo is too large. Choose a smaller photo.`);
+  }
+  return errors;
+}
+
+async function submitBatchVerification(items) {
+  setBatchLoading(true);
+  clearError();
+  batchResults.hidden = true;
+  batchResults.replaceChildren();
+  batchProgressTimer = window.setTimeout(() => {
+    batchProgress.hidden = false;
+  }, 700);
+
+  const formData = new FormData();
+  const applicationPayload = [];
+  for (const item of items) {
+    formData.append("images", item.file);
+    applicationPayload.push(item.data);
+  }
+  formData.append("application_data", JSON.stringify(applicationPayload));
+
+  try {
+    const response = await fetch("/verify/batch", {
+      method: "POST",
+      body: formData,
+      headers: { Accept: "application/json" },
+    });
+    const body = await readJsonResponse(response);
+
+    if (!response.ok) {
+      renderBackendError(response.status, body);
+      return;
+    }
+
+    renderBatchResults(body);
+  } catch (error) {
+    showError("The batch could not be checked. Please try again.", [
+      error instanceof Error ? error.message : "Network error.",
+    ]);
+  } finally {
+    clearBatchProgressTimer();
+    batchProgress.hidden = true;
+    setBatchLoading(false);
+  }
 }
 
 async function readJsonResponse(response) {
@@ -184,6 +502,8 @@ function plainBackendErrorMessage(code, fallback) {
     empty_image: "Choose a photo that is not empty.",
     invalid_request: "Please check the form and try again.",
     invalid_application_data: "Please fill in all application information.",
+    batch_count_mismatch: "Each image needs one matching set of application details.",
+    batch_too_large: `Check no more than ${MAX_BATCH_ITEMS} labels at one time.`,
   };
 
   return messages[code] || fallback || "The label could not be checked. Please try again.";
@@ -192,6 +512,7 @@ function plainBackendErrorMessage(code, fallback) {
 function plainDetail(detail) {
   const replacements = {
     "image is required.": "Choose a label image.",
+    "images is required.": "Choose at least one label image.",
     "application_data is required.": "Fill in the application information.",
     "image must not be empty.": "Choose a photo that is not empty.",
   };
@@ -223,6 +544,129 @@ function renderResults(data) {
   results.replaceChildren(banner, summary, meta, list);
   results.hidden = false;
   results.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderBatchResults(data) {
+  const title = document.createElement("h2");
+  title.textContent = "Batch Results";
+
+  const summary = data.summary || { total: 0, passed: 0, needs_review: 0, errors: 0 };
+  const summaryGrid = document.createElement("div");
+  summaryGrid.className = "batch-summary-grid";
+  summaryGrid.append(
+    summaryTile("Passed", summary.passed, "summary-pass"),
+    summaryTile("Needs Review", summary.needs_review, "summary-review"),
+    summaryTile("Errors", summary.errors, "summary-error"),
+    summaryTile("Total", summary.total, "summary-total"),
+  );
+
+  const meta = document.createElement("p");
+  meta.className = "result-meta";
+  meta.textContent =
+    typeof data.latency_ms === "number" ? `Checked in ${(data.latency_ms / 1000).toFixed(1)} seconds` : "Check complete.";
+
+  const list = document.createElement("div");
+  list.className = "batch-result-list";
+  for (const item of data.results || []) {
+    list.appendChild(renderBatchItem(item));
+  }
+
+  batchResults.replaceChildren(title, summaryGrid, meta, list);
+  batchResults.hidden = false;
+  batchResults.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function summaryTile(label, value, className) {
+  const tile = document.createElement("div");
+  tile.className = `summary-tile ${className}`;
+
+  const number = document.createElement("strong");
+  number.textContent = String(value);
+
+  const text = document.createElement("span");
+  text.textContent = label;
+
+  tile.append(number, text);
+  return tile;
+}
+
+function renderBatchItem(item) {
+  const wrapper = document.createElement("article");
+  wrapper.className = `batch-result-item ${batchItemClass(item.status)}`;
+
+  const header = document.createElement("div");
+  header.className = "batch-result-header";
+
+  const title = document.createElement("h3");
+  title.textContent = `Label ${item.index + 1}: ${item.filename || "selected image"}`;
+
+  const badge = document.createElement("strong");
+  badge.className = "status-badge";
+  badge.textContent = batchStatusText(item.status);
+
+  header.append(title, badge);
+  wrapper.appendChild(header);
+
+  if (item.status === "ERROR") {
+    const message = document.createElement("p");
+    message.className = "batch-error-message";
+    message.textContent = plainBackendErrorMessage(item.error?.code, item.error?.message);
+    wrapper.appendChild(message);
+
+    if (Array.isArray(item.error?.details) && item.error.details.length > 0) {
+      const list = document.createElement("ol");
+      list.className = "batch-error-details";
+      for (const detail of item.error.details) {
+        const listItem = document.createElement("li");
+        listItem.textContent = plainDetail(detail);
+        list.appendChild(listItem);
+      }
+      wrapper.appendChild(list);
+    }
+    return wrapper;
+  }
+
+  const result = item.result;
+  const details = document.createElement("details");
+  details.className = "batch-details";
+  details.open = item.status !== "PASS";
+
+  const summary = document.createElement("summary");
+  summary.textContent = "View Details";
+
+  const meta = document.createElement("p");
+  meta.className = "result-meta";
+  meta.textContent = resultMetaText(result || {});
+
+  const list = document.createElement("div");
+  list.className = "result-list";
+  for (const fieldResult of result?.results || []) {
+    list.appendChild(renderFieldResult(fieldResult));
+  }
+
+  details.append(summary, meta, list);
+  wrapper.appendChild(details);
+  return wrapper;
+}
+
+function batchItemClass(status) {
+  if (status === "PASS") {
+    return "batch-item-pass";
+  }
+  if (status === "NEEDS_REVIEW") {
+    return "batch-item-review";
+  }
+  return "batch-item-error";
+}
+
+function batchStatusText(status) {
+  if (status === "PASS") {
+    return "APPROVED";
+  }
+  if (status === "NEEDS_REVIEW") {
+    return "NEEDS REVIEW";
+  }
+  return "ERROR";
 }
 
 function renderFieldResult(result) {
@@ -319,13 +763,28 @@ function clearError() {
   errorSummary.replaceChildren();
 }
 
-function setLoading(isLoading) {
+function setSingleLoading(isLoading) {
   loadingMessage.hidden = !isLoading;
   submitButton.textContent = isLoading ? "Checking label..." : "Check Label";
-  for (const control of form.elements) {
+  for (const control of singleForm.elements) {
     control.disabled = isLoading;
   }
   resetButton.disabled = isLoading;
+}
+
+function setBatchLoading(isLoading) {
+  batchSubmitButton.textContent = isLoading ? "Checking batch..." : "Check Batch";
+  addBatchItemButton.disabled = isLoading || batchCards.children.length >= MAX_BATCH_ITEMS;
+  for (const control of batchForm.elements) {
+    control.disabled = isLoading;
+  }
+}
+
+function clearBatchProgressTimer() {
+  if (batchProgressTimer) {
+    window.clearTimeout(batchProgressTimer);
+    batchProgressTimer = null;
+  }
 }
 
 function fieldElement(key) {
