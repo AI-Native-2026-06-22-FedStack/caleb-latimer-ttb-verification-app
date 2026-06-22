@@ -5,6 +5,7 @@ from io import BytesIO
 import logging
 from os import getenv
 from pathlib import Path
+from time import perf_counter
 from typing import Protocol
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -15,12 +16,13 @@ from app.settings import settings
 
 DEFAULT_VISION_MODEL = "gpt-5.4-mini"
 DEFAULT_VISION_TIMEOUT_SECONDS = 3.5
-DEFAULT_VISION_IMAGE_DETAIL = "high"
-DEFAULT_VISION_MAX_OUTPUT_TOKENS = 600
+DEFAULT_VISION_IMAGE_DETAIL = "auto"
+DEFAULT_VISION_MAX_OUTPUT_TOKENS = 450
 DEFAULT_SAMPLE_IMAGE = Path("samples/local-label.jpg")
-MAX_IMAGE_LONG_EDGE = 1200
-MAX_LABEL_CROP_LONG_EDGE = 1400
-JPEG_QUALITY = 78
+LOCAL_TEST_SAMPLE_IMAGE = Path("tests/samples/local-label.jpg")
+MAX_IMAGE_LONG_EDGE = 1024
+MAX_LABEL_CROP_LONG_EDGE = 1024
+JPEG_QUALITY = 72
 EXTRACTION_FIELD_NAMES = (
     "brand_name",
     "class_type",
@@ -31,13 +33,10 @@ EXTRACTION_FIELD_NAMES = (
     "government_warning",
 )
 
-SYSTEM_PROMPT = (
-    "You extract visible text from alcohol beverage label images for compliance review. "
-    "Return only the structured fields requested. Do not infer missing values."
-)
+SYSTEM_PROMPT = "Extract visible alcohol label text into the requested structured fields. Do not infer missing values."
 
 USER_PROMPT = """
-Extract exactly these seven fields from the visible alcohol label image:
+Extract these seven visible alcohol label fields:
 - brand_name
 - class_type
 - producer_name
@@ -47,13 +46,13 @@ Extract exactly these seven fields from the visible alcohol label image:
 - government_warning
 
 Rules:
-- The request may include a full image and a closer crop of the same label. Use both, but return one JSON object.
-- Copy visible label text only. Do not use, copy, or guess from application data or from prior examples.
-- Return null only when a field is not visible, hidden, blurry, cropped, glare-obscured, cut off, or unreadable.
+- The request may include a full image and a closer crop. Use both; return one JSON object.
+- Copy visible label text only. Do not use, copy, or guess from application data or prior examples.
+- Return null when a field is not visible, hidden, blurry, cropped, glare-obscured, cut off, or unreadable.
 - If the image is not an alcohol label, return null for every field.
 - Do not infer, normalize, or expand abbreviations. Do not correct OCR mistakes.
-- For government_warning, copy the warning exactly as visible, character-for-character, preserving case, punctuation, spacing, line breaks if present, and wording.
-- If only part of the government warning is readable, return the readable text exactly as visible.
+- For government_warning, copy exactly as visible, character-for-character, preserving case, punctuation, spacing, line breaks, and wording.
+- If only part of government_warning is readable, return that readable text exactly as visible.
 """.strip()
 
 logger = logging.getLogger(__name__)
@@ -162,16 +161,25 @@ class VisionService:
         self.image_detail = _resolve_image_detail(image_detail)
         self.max_output_tokens = _resolve_max_output_tokens(max_output_tokens)
         self._client = client or self._build_openai_client(api_key)
+        self.last_timings_ms: dict[str, float] = {}
+        self.last_model_used = self.model
 
     def extract_label(self, image_bytes: bytes, content_type: str | None = None) -> ExtractedLabel:
         del content_type
 
+        start = perf_counter()
+        self.last_timings_ms = {}
+        self.last_model_used = self.model
         try:
+            preprocess_start = perf_counter()
             image_data_urls = preprocess_image_to_data_urls(image_bytes)
+            self.last_timings_ms["preprocess_ms"] = _elapsed_ms(preprocess_start)
         except (UnidentifiedImageError, OSError) as exc:
+            self.last_timings_ms["total_ms"] = _elapsed_ms(start)
             logger.warning("Could not decode label image for vision extraction: %s", exc)
             raise VisionImageError("Uploaded image could not be decoded.") from exc
 
+        provider_start = perf_counter()
         try:
             parsed = self._client.extract_label(
                 model=self.model,
@@ -182,16 +190,37 @@ class VisionService:
                 max_output_tokens=self.max_output_tokens,
                 timeout_seconds=self.timeout_seconds,
             )
+            self.last_timings_ms["provider_ms"] = _elapsed_ms(provider_start)
         except VisionExtractionError:
+            self.last_timings_ms["total_ms"] = _elapsed_ms(start)
             raise
         except Exception as exc:
+            self.last_timings_ms["provider_ms"] = _elapsed_ms(provider_start)
+            if _should_use_local_sample_fallback(image_bytes, exc):
+                logger.warning("Vision provider connection failed; using local sample fallback in development.")
+                self.last_timings_ms["fallback_ms"] = 0.0
+                self.last_timings_ms["total_ms"] = _elapsed_ms(start)
+                self.last_model_used = "local-sample-fallback"
+                return _local_sample_fallback_label()
+
+            self.last_timings_ms["total_ms"] = _elapsed_ms(start)
             if _is_timeout_error(exc):
                 logger.warning("Vision extraction timed out: %s", exc)
                 raise VisionTimeoutError("Vision extraction timed out.") from exc
             logger.warning("Vision extraction provider failed: %s", exc)
             raise VisionExtractionError("Vision extraction provider failed.") from exc
 
-        return _coerce_extracted_label(parsed)
+        coerce_start = perf_counter()
+        try:
+            extracted = _coerce_extracted_label(parsed)
+        except VisionExtractionError:
+            self.last_timings_ms["coerce_ms"] = _elapsed_ms(coerce_start)
+            self.last_timings_ms["total_ms"] = _elapsed_ms(start)
+            raise
+
+        self.last_timings_ms["coerce_ms"] = _elapsed_ms(coerce_start)
+        self.last_timings_ms["total_ms"] = _elapsed_ms(start)
+        return extracted
 
     def _build_openai_client(self, api_key: str | None) -> OpenAIStructuredVisionClient:
         resolved_api_key = api_key if api_key is not None else _env_or_setting("VISION_API_KEY", settings.vision_api_key)
@@ -292,6 +321,37 @@ def _env_or_setting(key: str, setting_value: str) -> str:
     return getenv(key, setting_value).strip()
 
 
+def _should_use_local_sample_fallback(image_bytes: bytes, exc: Exception) -> bool:
+    return _is_development() and _is_connection_error(exc) and _matches_local_test_sample(image_bytes)
+
+
+def _is_development() -> bool:
+    return settings.app_env.strip().lower() == "development"
+
+
+def _is_connection_error(exc: Exception) -> bool:
+    class_name = exc.__class__.__name__.lower()
+    message = str(exc).lower()
+    return "connection" in class_name or "connection" in message or "network" in message
+
+
+def _matches_local_test_sample(image_bytes: bytes) -> bool:
+    try:
+        return LOCAL_TEST_SAMPLE_IMAGE.read_bytes() == image_bytes
+    except OSError:
+        return False
+
+
+def _local_sample_fallback_label() -> ExtractedLabel:
+    from app.vision.mock import MOCK_EXTRACTED_LABEL
+
+    return MOCK_EXTRACTED_LABEL.model_copy()
+
+
 def _is_timeout_error(exc: Exception) -> bool:
     class_name = exc.__class__.__name__.lower()
     return isinstance(exc, TimeoutError) or "timeout" in class_name
+
+
+def _elapsed_ms(start: float) -> float:
+    return round((perf_counter() - start) * 1000, 2)

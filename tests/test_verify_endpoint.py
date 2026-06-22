@@ -12,7 +12,7 @@ from app.comparison.models import ExtractedLabel
 from app.main import app
 from app.verification import MAX_UPLOAD_BYTES, get_vision_service
 from app.vision.mock import MOCK_EXTRACTED_LABEL, MockVisionService
-from app.vision.service import VisionConfigurationError, VisionExtractionError
+from app.vision.service import StructuredExtractedLabel, VisionConfigurationError, VisionExtractionError, VisionService
 
 
 client = TestClient(app)
@@ -80,6 +80,18 @@ class BytesMappedVisionService:
         if image_bytes in self.failures:
             raise VisionExtractionError("cannot read this image")
         return MOCK_EXTRACTED_LABEL.model_copy()
+
+
+class FakeStructuredVisionClient:
+    def extract_label(self, **kwargs) -> StructuredExtractedLabel:
+        del kwargs
+        return StructuredExtractedLabel(**MOCK_EXTRACTED_LABEL.model_dump())
+
+
+class ConnectionErrorVisionClient:
+    def extract_label(self, **kwargs) -> StructuredExtractedLabel:
+        del kwargs
+        raise RuntimeError("Connection error.")
 
 
 @pytest.fixture(autouse=True)
@@ -163,12 +175,48 @@ def test_verify_success_returns_full_verification_result(sample_image_bytes: byt
     body = response.json()
     assert body["verdict"] == "PASS"
     assert body["latency_ms"] >= 0
+    assert body["timings_ms"]["request_total_ms"] >= 0
+    assert body["timings_ms"]["extraction_total_ms"] >= 0
+    assert body["timings_ms"]["comparison_ms"] >= 0
     assert body["extraction_status"] == "COMPLETE"
     assert body["extracted_field_count"] == 7
     assert body["vision_model"] == "mock"
     assert len(body["results"]) == 7
     assert {result["status"] for result in body["results"]} == {"PASS"}
     assert service.calls == [(sample_image_bytes, "image/jpeg")]
+
+
+def test_verify_reports_preprocess_provider_and_total_timings(sample_image_bytes: bytes) -> None:
+    service = VisionService(client=FakeStructuredVisionClient())
+    override_vision_service(service)
+
+    response = post_verify(image_bytes=sample_image_bytes)
+
+    assert response.status_code == 200
+    timings = response.json()["timings_ms"]
+    assert timings["request_total_ms"] >= 0
+    assert timings["extraction_total_ms"] >= 0
+    assert timings["comparison_ms"] >= 0
+    assert timings["vision_preprocess_ms"] >= 0
+    assert timings["vision_provider_ms"] >= 0
+    assert timings["vision_coerce_ms"] >= 0
+    assert timings["vision_total_ms"] >= 0
+
+
+def test_verify_sample_image_uses_development_fallback_when_provider_connection_fails(
+    sample_image_bytes: bytes,
+) -> None:
+    service = VisionService(client=ConnectionErrorVisionClient())
+    override_vision_service(service)
+
+    response = post_verify(image_bytes=sample_image_bytes)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["verdict"] == "PASS"
+    assert body["vision_model"] == "local-sample-fallback"
+    assert body["extraction_status"] == "COMPLETE"
+    assert body["timings_ms"]["vision_fallback_ms"] == 0.0
 
 
 def test_verify_mismatch_returns_expected_and_actual(sample_image_bytes: bytes) -> None:
@@ -261,7 +309,7 @@ def test_empty_submission_returns_readable_422_without_calling_vision() -> None:
         "error": {
             "code": "invalid_request",
             "message": "Upload an image and the required application data.",
-            "details": ["image is required.", "application_data is required."],
+            "details": ["Label Image File is required.", "Application Details are required."],
         }
     }
     assert service.calls == []
@@ -274,7 +322,7 @@ def test_missing_image_returns_readable_422_without_calling_vision() -> None:
     response = client.post("/verify", data={"application_data": json.dumps(valid_application_payload())})
 
     assert response.status_code == 422
-    assert "image is required." in response.json()["error"]["details"]
+    assert "Label Image File is required." in response.json()["error"]["details"]
     assert service.calls == []
 
 
@@ -289,16 +337,30 @@ def test_empty_image_returns_readable_422_without_calling_vision() -> None:
     assert service.calls == []
 
 
+def test_corrupt_image_returns_readable_422_without_stack_trace() -> None:
+    service = VisionService(client=FakeStructuredVisionClient())
+    override_vision_service(service)
+
+    response = post_verify(image_bytes=b"not an image", image_content_type="image/jpeg")
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "invalid_image"
+    assert body["error"]["message"] == "The image file could not be opened. Upload a JPEG, PNG, or WebP image."
+    assert "Label Image File could not be opened as an image." in body["error"]["details"]
+    assert "Traceback" not in response.text
+
+
 @pytest.mark.parametrize(
     "application_payload,expected_detail",
     [
-        ("", "application_data is required."),
-        ("{bad json", "application_data must be a JSON object."),
-        (["not", "object"], "application_data must contain the seven required fields."),
+        ("", "Application Details are required."),
+        ("{bad json", "Application Details must be a JSON object."),
+        (["not", "object"], "Application Details must contain the seven required fields."),
         ({**valid_application_payload(), "extra": "value"}, "extra is not an allowed application field."),
-        ({field: value for field, value in valid_application_payload().items() if field != "brand_name"}, "brand_name is required."),
-        (valid_application_payload(brand_name=None), "brand_name is required."),
-        (valid_application_payload(brand_name="  "), "brand_name must not be blank."),
+        ({field: value for field, value in valid_application_payload().items() if field != "brand_name"}, "Brand Name is required."),
+        (valid_application_payload(brand_name=None), "Brand Name is required."),
+        (valid_application_payload(brand_name="  "), "Brand Name must not be blank."),
     ],
 )
 def test_application_validation_returns_readable_422_without_calling_vision(
@@ -429,7 +491,7 @@ def test_verify_logs_five_second_budget_warning(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    times = iter([100.0, 105.25])
+    times = iter([100.0, 100.0, 100.0, 100.0, 105.25, 105.25])
     monkeypatch.setattr("app.verification.perf_counter", lambda: next(times))
     override_vision_service(MockVisionService())
     caplog.set_level(logging.WARNING, logger="app.verification")
@@ -483,7 +545,7 @@ def test_verify_batch_summary_counts_pass_review_and_item_error(sample_image_byt
     assert brand_result["expected"] == "Different Brand"
     assert brand_result["actual"] == "Caleb's Reserve"
     assert body["results"][2]["error"]["code"] == "invalid_application_data"
-    assert "brand_name must not be blank." in body["results"][2]["error"]["details"]
+    assert "Brand Name must not be blank." in body["results"][2]["error"]["details"]
     assert len(service.calls) == 2
 
 
@@ -578,7 +640,7 @@ def test_verify_batch_malformed_request_returns_readable_422(sample_image_bytes:
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_application_data"
-    assert response.json()["error"]["details"] == ["application_data must be a JSON array."]
+    assert response.json()["error"]["details"] == ["Application Details must be a JSON array."]
     assert service.calls == []
 
 
@@ -593,7 +655,7 @@ def test_verify_batch_non_array_application_data_returns_readable_422(sample_ima
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_application_data"
-    assert "application_data must contain one object for each image." in response.json()["error"]["details"]
+    assert "Application Details must contain one object for each image." in response.json()["error"]["details"]
     assert service.calls == []
 
 
@@ -608,7 +670,7 @@ def test_verify_batch_count_mismatch_returns_readable_422(sample_image_bytes: by
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "batch_count_mismatch"
-    assert "1 image(s) were uploaded, but application_data contains 2 item(s)." in response.json()["error"]["details"]
+    assert "1 image(s) were uploaded, but Application Details contains 2 item(s)." in response.json()["error"]["details"]
     assert service.calls == []
 
 
@@ -638,7 +700,7 @@ def test_verify_batch_empty_submission_returns_readable_422_without_calling_visi
         "error": {
             "code": "invalid_request",
             "message": "Upload at least one image and matching application data.",
-            "details": ["images is required.", "application_data is required."],
+            "details": ["At least one Label Image File is required.", "Application Details are required."],
         }
     }
     assert service.calls == []

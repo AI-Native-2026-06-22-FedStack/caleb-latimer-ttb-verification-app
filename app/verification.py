@@ -16,7 +16,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.comparison import ApplicationData, ExtractedLabel, VerificationResult, verify_label
 from app.settings import settings
-from app.vision.service import VisionConfigurationError, VisionExtractionError, VisionTimeoutError, VisionService
+from app.vision.service import (
+    VisionConfigurationError,
+    VisionExtractionError,
+    VisionImageError,
+    VisionTimeoutError,
+    VisionService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +34,15 @@ DEFAULT_BATCH_VERIFY_CONCURRENCY = 5
 DEFAULT_BATCH_VERIFY_DEADLINE_SECONDS = 5.0
 SUPPORTED_IMAGE_CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 REQUIRED_APPLICATION_FIELDS = tuple(ApplicationData.model_fields)
+FIELD_LABELS = {
+    "brand_name": "Brand Name",
+    "class_type": "Type of Product",
+    "producer_name": "Producer or bottler",
+    "country_of_origin": "Country",
+    "alcohol_by_volume": "Alcohol percentage",
+    "net_contents": "Bottle size",
+    "government_warning": "Government Warning",
+}
 
 
 class VisionServiceProtocol(Protocol):
@@ -85,6 +100,7 @@ async def verify(
     application_data: str | None = Form(default=None),
     vision_service_factory: VisionServiceFactory = Depends(get_vision_service),
 ) -> VerificationResult | JSONResponse:
+    request_start = perf_counter()
     base_errors = _validate_required_parts(image=image, application_data=application_data)
     if base_errors:
         return error_response(
@@ -120,6 +136,12 @@ async def verify(
     if isinstance(outcome, VerificationFailure):
         return error_response_from_failure(outcome)
 
+    request_total_ms = _elapsed_ms(request_start)
+    outcome.latency_ms = request_total_ms
+    outcome.timings_ms = {
+        **(outcome.timings_ms or {}),
+        "request_total_ms": request_total_ms,
+    }
     return outcome
 
 
@@ -163,7 +185,7 @@ async def verify_batch(
             code="batch_count_mismatch",
             message="Each label image needs one matching set of application details.",
             details=[
-                f"{len(images)} image(s) were uploaded, but application_data contains {len(batch_payload)} item(s)."
+                f"{len(images)} image(s) were uploaded, but Application Details contains {len(batch_payload)} item(s)."
             ],
         )
 
@@ -243,7 +265,9 @@ async def _verify_application_image(
             ),
             timeout=_resolve_verify_deadline_seconds(),
         )
+        comparison_start = perf_counter()
         result = verify_label(application, extracted)
+        comparison_ms = _elapsed_ms(comparison_start)
     except VisionConfigurationError:
         elapsed_ms = _elapsed_ms(start)
         _log_latency(elapsed_ms=elapsed_ms, verdict="ERROR")
@@ -253,6 +277,19 @@ async def _verify_application_image(
             error=api_error(
                 code="vision_service_unavailable",
                 message="Label reading is not configured yet. Please contact support.",
+                latency_ms=elapsed_ms,
+            ),
+        )
+    except VisionImageError:
+        elapsed_ms = _elapsed_ms(start)
+        _log_latency(elapsed_ms=elapsed_ms, verdict="ERROR")
+        logger.warning("Uploaded image could not be decoded.")
+        return VerificationFailure(
+            status_code=422,
+            error=api_error(
+                code="invalid_image",
+                message="The image file could not be opened. Upload a JPEG, PNG, or WebP image.",
+                details=["Label Image File could not be opened as an image."],
                 latency_ms=elapsed_ms,
             ),
         )
@@ -295,6 +332,7 @@ async def _verify_application_image(
 
     elapsed_ms = _elapsed_ms(start)
     result.latency_ms = elapsed_ms
+    result.timings_ms = _verification_timings(vision_service, elapsed_ms, comparison_ms)
     result.extracted_field_count = count_extracted_fields(extracted)
     result.extraction_status = extraction_status_for_count(result.extracted_field_count)
     result.vision_model = vision_model_name(vision_service)
@@ -430,18 +468,18 @@ def request_validation_error_response(exc: RequestValidationError) -> JSONRespon
 def _validate_required_parts(*, image: UploadFile | None, application_data: str | None) -> list[str]:
     errors: list[str] = []
     if image is None:
-        errors.append("image is required.")
+        errors.append("Label Image File is required.")
     if application_data is None or not application_data.strip():
-        errors.append("application_data is required.")
+        errors.append("Application Details are required.")
     return errors
 
 
 def _validate_batch_required_parts(*, images: list[UploadFile] | None, application_data: str | None) -> list[str]:
     errors: list[str] = []
     if not images:
-        errors.append("images is required.")
+        errors.append("At least one Label Image File is required.")
     if application_data is None or not application_data.strip():
-        errors.append("application_data is required.")
+        errors.append("Application Details are required.")
     return errors
 
 
@@ -452,21 +490,21 @@ def _parse_batch_application_data(raw_application_data: str) -> tuple[list[Any] 
         return None, api_error(
             code="invalid_application_data",
             message="Application data must be valid JSON.",
-            details=["application_data must be a JSON array."],
+            details=["Application Details must be a JSON array."],
         )
 
     if not isinstance(payload, list):
         return None, api_error(
             code="invalid_application_data",
             message="Application data must be a JSON array.",
-            details=["application_data must contain one object for each image."],
+            details=["Application Details must contain one object for each image."],
         )
 
     if not payload:
         return None, api_error(
             code="invalid_application_data",
             message="Application data must include at least one label.",
-            details=["application_data must not be empty."],
+            details=["Application Details must not be empty."],
         )
 
     return payload, None
@@ -479,7 +517,7 @@ def _validate_content_type_error(content_type: str | None) -> ApiError | None:
     return api_error(
         code="unsupported_image_type",
         message="Upload a JPEG, PNG, or WebP image.",
-        details=[f"Unsupported image content type: {content_type or 'unknown'}."],
+        details=[f"Unsupported file type: {content_type or 'unknown'}."],
     )
 
 
@@ -488,13 +526,13 @@ def _validate_image_bytes_error(image_bytes: bytes) -> ApiError | None:
         return api_error(
             code="empty_image",
             message="Upload a non-empty image file.",
-            details=["image must not be empty."],
+            details=["Label Image File must not be empty."],
         )
     if len(image_bytes) > MAX_UPLOAD_BYTES:
         return api_error(
             code="image_too_large",
             message="Upload an image smaller than 10 MiB.",
-            details=[f"image size is {len(image_bytes)} bytes; maximum is {MAX_UPLOAD_BYTES} bytes."],
+            details=[f"Label Image File size is {len(image_bytes)} bytes; maximum is {MAX_UPLOAD_BYTES} bytes."],
         )
     return None
 
@@ -518,7 +556,7 @@ def _parse_application_data(raw_application_data: str) -> tuple[ApplicationData 
         error = api_error(
             code="invalid_application_data",
             message="Application data must be valid JSON.",
-            details=["application_data must be a JSON object."],
+            details=["Application Details must be a JSON object."],
         )
         return None, error_response_from_failure(VerificationFailure(status_code=422, error=error))
 
@@ -534,7 +572,7 @@ def _parse_application_payload(payload: Any) -> tuple[ApplicationData | None, Ap
         return None, api_error(
             code="invalid_application_data",
             message="Application data must be a JSON object.",
-            details=["application_data must contain the seven required fields."],
+            details=["Application Details must contain the seven required fields."],
         )
 
     details = _validate_application_payload(payload)
@@ -557,16 +595,16 @@ def _validate_application_payload(payload: dict[str, Any]) -> list[str]:
 
     for field_name in REQUIRED_APPLICATION_FIELDS:
         if field_name not in payload:
-            details.append(f"{field_name} is required.")
+            details.append(f"{field_label(field_name)} is required.")
             continue
 
         value = payload[field_name]
         if value is None:
-            details.append(f"{field_name} is required.")
+            details.append(f"{field_label(field_name)} is required.")
         elif not isinstance(value, str):
-            details.append(f"{field_name} must be a string.")
+            details.append(f"{field_label(field_name)} must be a string.")
         elif not value.strip():
-            details.append(f"{field_name} must not be blank.")
+            details.append(f"{field_label(field_name)} must not be blank.")
 
     return details
 
@@ -641,6 +679,27 @@ def _resolve_positive_int(raw_value: str, default: int) -> int:
     return value if value > 0 else default
 
 
+def _verification_timings(
+    vision_service: VisionServiceProtocol,
+    extraction_total_ms: float,
+    comparison_ms: float,
+) -> dict[str, float]:
+    timings: dict[str, float] = {
+        "extraction_total_ms": extraction_total_ms,
+        "comparison_ms": comparison_ms,
+    }
+    raw_vision_timings = getattr(vision_service, "last_timings_ms", None)
+    if isinstance(raw_vision_timings, dict):
+        for key, value in raw_vision_timings.items():
+            if isinstance(key, str) and isinstance(value, (int, float)):
+                timings[f"vision_{key}"] = round(float(value), 2)
+    return timings
+
+
+def field_label(field_name: str) -> str:
+    return FIELD_LABELS.get(field_name, field_name)
+
+
 def count_extracted_fields(extracted: ExtractedLabel) -> int:
     return sum(
         1
@@ -658,6 +717,10 @@ def extraction_status_for_count(extracted_field_count: int) -> str:
 
 
 def vision_model_name(vision_service: VisionServiceProtocol) -> str:
+    last_model_used = getattr(vision_service, "last_model_used", None)
+    if isinstance(last_model_used, str) and last_model_used.strip():
+        return last_model_used
+
     model = getattr(vision_service, "model", None)
     if isinstance(model, str) and model.strip():
         return model

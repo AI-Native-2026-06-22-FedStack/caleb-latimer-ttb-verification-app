@@ -1,16 +1,25 @@
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_BATCH_ITEMS = 5;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const PLACEHOLDER_IMAGE_SRC =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='420' viewBox='0 0 640 420'%3E%3Crect width='640' height='420' fill='%23F0F4F8'/%3E%3Crect x='150' y='62' width='340' height='296' rx='18' fill='%23FFFFFF' stroke='%23005EA2' stroke-width='8'/%3E%3Cpath d='M232 158h176M232 208h176M232 258h128' stroke='%231A1A1A' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='428' cy='286' r='34' fill='%23005EA2'/%3E%3C/svg%3E";
 
 const FIELDS = [
   { key: "brand_name", label: "Brand Name", kind: "input" },
   { key: "class_type", label: "Type of Product", kind: "input" },
-  { key: "producer_name", label: "Producer or bottler", kind: "input" },
+  { key: "producer_name", label: "Producer or Bottler", kind: "input" },
   { key: "country_of_origin", label: "Country", kind: "input" },
-  { key: "alcohol_by_volume", label: "Alcohol percentage", kind: "input" },
-  { key: "net_contents", label: "Bottle size", kind: "input" },
+  { key: "alcohol_by_volume", label: "Alcohol Percentage", kind: "number" },
+  { key: "net_contents", label: "Bottle Size", kind: "input" },
   { key: "government_warning", label: "Government Warning", kind: "textarea" },
 ];
+
+const ICONS = {
+  check:
+    '<svg class="button-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>',
+  reset:
+    '<svg class="button-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>',
+};
 
 const MESSAGE_TRANSLATIONS = {
   "Missing or blank value.": "The label reader did not find this item.",
@@ -77,14 +86,12 @@ singleForm.addEventListener("reset", () => {
   }
 
   window.setTimeout(() => {
-    previewWrapper.hidden = true;
-    previewImage.removeAttribute("src");
-    previewDetails.textContent = "";
+    showPlaceholderPreview();
     clearError();
     results.hidden = true;
     results.replaceChildren();
     loadingMessage.hidden = true;
-    submitButton.textContent = "Check Label";
+    setButtonContent(submitButton, "Check Label", "check");
   }, 0);
 });
 
@@ -137,15 +144,21 @@ function showImagePreview() {
   }
 
   if (!file) {
-    previewWrapper.hidden = true;
-    previewImage.removeAttribute("src");
-    previewDetails.textContent = "";
+    showPlaceholderPreview();
     return;
   }
 
   previewUrl = URL.createObjectURL(file);
   previewImage.src = previewUrl;
+  previewImage.alt = "Selected label preview";
   previewDetails.textContent = `${file.name} (${formatFileSize(file.size)})`;
+  previewWrapper.hidden = false;
+}
+
+function showPlaceholderPreview() {
+  previewImage.src = PLACEHOLDER_IMAGE_SRC;
+  previewImage.alt = "No label image selected";
+  previewDetails.textContent = "No label image selected.";
   previewWrapper.hidden = false;
 }
 
@@ -161,6 +174,8 @@ function validateSingleForm() {
     const value = fieldElement(field.key).value.trim();
     if (!value) {
       errors.push(`${field.label} is required.`);
+    } else if (field.key === "alcohol_by_volume" && !isValidAlcoholPercentage(value)) {
+      errors.push("Alcohol percentage must be a number from 0 to 100.");
     }
   }
 
@@ -261,8 +276,7 @@ function createBatchCard(id) {
 
   const preview = document.createElement("div");
   preview.className = "image-preview";
-  preview.hidden = true;
-  preview.innerHTML = '<img alt="Selected label preview"><p></p>';
+  preview.innerHTML = `<img alt="No label image selected" src="${PLACEHOLDER_IMAGE_SRC}"><p>No label image selected.</p>`;
 
   imageSection.append(imageHeading, imageLabel, imageField, preview);
 
@@ -298,6 +312,12 @@ function createBatchField(id, field) {
   control.required = true;
   if (field.kind === "textarea") {
     control.rows = 5;
+  } else if (field.kind === "number") {
+    control.type = "number";
+    control.inputMode = "decimal";
+    control.min = "0";
+    control.max = "100";
+    control.step = "0.1";
   } else {
     control.type = "text";
     control.autocomplete = "off";
@@ -323,7 +343,7 @@ function resetBatchCards() {
   batchCards.replaceChildren();
   batchNextId = 1;
   addBatchCard();
-  batchSubmitButton.textContent = "Check Batch";
+  setButtonContent(batchSubmitButton, "Check Batch", "check");
 }
 
 function updateBatchCardNumbers() {
@@ -345,15 +365,17 @@ function showBatchImagePreview(card) {
   revokeBatchPreviewUrl(id);
 
   if (!file) {
-    preview.hidden = true;
-    image.removeAttribute("src");
-    details.textContent = "";
+    image.src = PLACEHOLDER_IMAGE_SRC;
+    image.alt = "No label image selected";
+    details.textContent = "No label image selected.";
+    preview.hidden = false;
     return;
   }
 
   const url = URL.createObjectURL(file);
   batchPreviewUrls.set(id, url);
   image.src = url;
+  image.alt = "Selected label preview";
   details.textContent = `${file.name} (${formatFileSize(file.size)})`;
   preview.hidden = false;
 }
@@ -410,11 +432,21 @@ function validateBatchItems(items) {
     for (const field of FIELDS) {
       if (!item.data[field.key]) {
         errors.push(`${labelName}: ${field.label} is required.`);
+      } else if (field.key === "alcohol_by_volume" && !isValidAlcoholPercentage(item.data[field.key])) {
+        errors.push(`${labelName}: Alcohol percentage must be a number from 0 to 100.`);
       }
     }
   }
 
   return errors;
+}
+
+function isValidAlcoholPercentage(value) {
+  if (!/^\d+(\.\d+)?$/.test(value)) {
+    return false;
+  }
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) && numericValue >= 0 && numericValue <= 100;
 }
 
 function validateImage(file, labelName) {
@@ -498,6 +530,7 @@ function plainBackendErrorMessage(code, fallback) {
     image_too_large: "The photo is too large. Choose a smaller photo.",
     unsupported_image_type: "Use a JPEG, PNG, or WebP photo.",
     vision_extraction_failed: "The label could not be read. Try again with a clearer photo.",
+    invalid_image: "The image file could not be opened. Choose a JPEG, PNG, or WebP photo.",
     vision_service_unavailable: "The label reader is not ready yet. Please try again later.",
     empty_image: "Choose a photo that is not empty.",
     invalid_request: "Please check the form and try again.",
@@ -515,6 +548,12 @@ function plainDetail(detail) {
     "images is required.": "Choose at least one label image.",
     "application_data is required.": "Fill in the application information.",
     "image must not be empty.": "Choose a photo that is not empty.",
+    "Label Image File is required.": "Choose a label image.",
+    "At least one Label Image File is required.": "Choose at least one label image.",
+    "Application Details are required.": "Fill in the application information.",
+    "Label Image File must not be empty.": "Choose a photo that is not empty.",
+    "Application Details must be a JSON object.": "Fill in the application information.",
+    "Application Details must be a JSON array.": "Fill in the application information for each label.",
   };
 
   return replacements[detail] || detail;
@@ -765,7 +804,7 @@ function clearError() {
 
 function setSingleLoading(isLoading) {
   loadingMessage.hidden = !isLoading;
-  submitButton.textContent = isLoading ? "Checking label..." : "Check Label";
+  setButtonContent(submitButton, isLoading ? "Checking label..." : "Check Label", isLoading ? null : "check");
   for (const control of singleForm.elements) {
     control.disabled = isLoading;
   }
@@ -773,11 +812,21 @@ function setSingleLoading(isLoading) {
 }
 
 function setBatchLoading(isLoading) {
-  batchSubmitButton.textContent = isLoading ? "Checking batch..." : "Check Batch";
+  setButtonContent(batchSubmitButton, isLoading ? "Checking batch..." : "Check Batch", isLoading ? null : "check");
   addBatchItemButton.disabled = isLoading || batchCards.children.length >= MAX_BATCH_ITEMS;
   for (const control of batchForm.elements) {
     control.disabled = isLoading;
   }
+}
+
+function setButtonContent(button, label, iconName) {
+  button.replaceChildren();
+  if (iconName && ICONS[iconName]) {
+    button.insertAdjacentHTML("beforeend", ICONS[iconName]);
+  }
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.appendChild(text);
 }
 
 function clearBatchProgressTimer() {

@@ -44,6 +44,7 @@ class VerificationResult(BaseModel):
     verdict: VerificationVerdict
     results: list[FieldResult]
     latency_ms: float | None = None
+    timings_ms: dict[str, float] | None = None
     extraction_status: ExtractionStatus | None = None
     extracted_field_count: int | None = None
     vision_model: str | None = None

@@ -1,13 +1,15 @@
 :root {
   color-scheme: light;
-  --background: #f6f7f9;
-  --surface: #ffffff;
-  --ink: #111827;
+  --background: #F0F4F8;
+  --surface: #FFFFFF;
+  --ink: #1A1A1A;
   --muted: #4b5563;
   --border: #9ca3af;
-  --focus: #1d4ed8;
-  --button: #1f2937;
-  --button-hover: #111827;
+  --primary: #005EA2;
+  --primary-hover: #004b82;
+  --focus: #005EA2;
+  --button: #005EA2;
+  --button-hover: #004b82;
   --approved: #087f3f;
   --approved-bg: #e8f7ee;
   --review: #b42318;
@@ -19,12 +21,16 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   background: var(--background);
   color: var(--ink);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Lato", Arial, Helvetica, sans-serif;
   font-size: 20px;
   line-height: 1.45;
 }
@@ -146,7 +152,7 @@ h4 {
 }
 
 .message-loading {
-  border-color: var(--focus);
+  border-color: var(--primary);
   background: var(--loading-bg);
   font-weight: 700;
 }
@@ -228,7 +234,7 @@ h4 {
   padding: 18px 20px;
   border: 3px dashed var(--border);
   border-radius: 8px;
-  background: #f9fafb;
+  background: var(--background);
 }
 
 .file-picker-title {
@@ -261,7 +267,7 @@ input[type="file"] {
   object-fit: contain;
   border: 2px solid var(--border);
   border-radius: 8px;
-  background: #f9fafb;
+  background: var(--background);
 }
 
 .image-preview p {
@@ -331,6 +337,10 @@ input[type="file"]:focus,
 
 .submit-button,
 .reset-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   min-height: 64px;
   cursor: pointer;
   border-radius: 8px;
@@ -355,7 +365,18 @@ input[type="file"]:focus,
 }
 
 .reset-button:hover {
-  background: #f3f4f6;
+  background: var(--background);
+}
+
+.button-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
 }
 
 .submit-button:disabled,
@@ -374,7 +395,7 @@ textarea:disabled {
   margin-top: 14px;
   overflow: hidden;
   border-radius: 8px;
-  background: #c7d2fe;
+  background: var(--background);
 }
 
 .progress-bar span {
@@ -382,7 +403,7 @@ textarea:disabled {
   width: 45%;
   height: 100%;
   border-radius: inherit;
-  background: var(--focus);
+  background: var(--primary);
   animation: progress-slide 1s ease-in-out infinite;
 }
 
@@ -440,7 +461,7 @@ textarea:disabled {
   padding: 16px;
   border: 2px solid var(--border);
   border-radius: 8px;
-  background: #f9fafb;
+  background: var(--surface);
 }
 
 .summary-tile strong,

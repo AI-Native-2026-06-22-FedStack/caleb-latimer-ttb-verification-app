@@ -182,6 +182,26 @@ def test_client_provider_errors_raise_extraction_error(error: Exception) -> None
         VisionService(client=fake_client).extract_label(make_image())
 
 
+def test_development_connection_error_uses_checked_in_sample_fallback() -> None:
+    sample_bytes = Path("tests/samples/local-label.jpg").read_bytes()
+    fake_client = FakeVisionClient(error=RuntimeError("Connection error."))
+
+    service = VisionService(client=fake_client)
+    result = service.extract_label(sample_bytes, content_type="image/jpeg")
+
+    assert result == MOCK_EXTRACTED_LABEL
+    assert service.last_model_used == "local-sample-fallback"
+    assert service.last_timings_ms["fallback_ms"] == 0.0
+    assert fake_client.calls
+
+
+def test_connection_error_for_non_sample_still_raises_extraction_error() -> None:
+    fake_client = FakeVisionClient(error=RuntimeError("Connection error."))
+
+    with pytest.raises(VisionExtractionError):
+        VisionService(client=fake_client).extract_label(make_image())
+
+
 def test_validation_error_raises_output_error() -> None:
     fake_client = FakeVisionClient({"brand_name": 123})
 
