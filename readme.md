@@ -13,6 +13,7 @@ The app is deployed on Render's free tier, so the first request after idle time 
 - Per-field `PASS` / `FAIL` results showing expected-vs-found values.
 - Exact, case-sensitive government warning comparison.
 - Fuzzy or normalized comparison for brand, product type, producer, country, alcohol percentage, and bottle size.
+- Country normalization supports the synonym set in `app/comparison/country_synonyms.json` and can be extended without changing code.
 - Plain-English errors for empty submissions, wrong file types, invalid images, timeouts, and malformed application data.
 - Stateless FastAPI backend with no database.
 
@@ -94,7 +95,7 @@ Required Render secret:
 VISION_API_KEY
 ```
 
-Non-secret deployment tuning values are defined in `render.yaml`, including image detail, output token budget, single-label deadline, and batch concurrency.
+Non-secret deployment tuning values are defined in `render.yaml`, including image detail, output token budget, single-label deadline, batch concurrency, and batch max items.
 
 Health check:
 

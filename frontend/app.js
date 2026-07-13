@@ -1,5 +1,5 @@
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_BATCH_ITEMS = 5;
+let MAX_BATCH_ITEMS = 5;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PLACEHOLDER_IMAGE_SRC =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='420' viewBox='0 0 640 420'%3E%3Crect width='640' height='420' fill='%23F0F4F8'/%3E%3Crect x='150' y='62' width='340' height='296' rx='18' fill='%23FFFFFF' stroke='%23005EA2' stroke-width='8'/%3E%3Cpath d='M232 158h176M232 208h176M232 258h128' stroke='%231A1A1A' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='428' cy='286' r='34' fill='%23005EA2'/%3E%3C/svg%3E";
@@ -59,6 +59,7 @@ let batchNextId = 1;
 let batchProgressTimer = null;
 const batchPreviewUrls = new Map();
 
+loadRuntimeConfig();
 singleModeButton.addEventListener("click", () => setMode("single"));
 batchModeButton.addEventListener("click", () => setMode("batch"));
 
@@ -123,6 +124,23 @@ batchForm.addEventListener("reset", (event) => {
 });
 
 resetBatchCards();
+
+async function loadRuntimeConfig() {
+  try {
+    const response = await fetch("/health", { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      return;
+    }
+
+    const body = await response.json();
+    if (body && Number.isInteger(body.batch_max_items) && body.batch_max_items > 0) {
+      MAX_BATCH_ITEMS = body.batch_max_items;
+      updateBatchCardNumbers();
+    }
+  } catch {
+    return;
+  }
+}
 
 function setMode(mode) {
   const singleActive = mode === "single";

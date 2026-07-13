@@ -22,3 +22,7 @@ class MockVisionService:
     def extract_label(self, image_bytes: bytes, content_type: str | None = None) -> ExtractedLabel:
         self.calls.append((image_bytes, content_type))
         return self.result.model_copy()
+
+
+class FakeVisionService(MockVisionService):
+    """Test double with the same interface as the real vision service."""

@@ -1,32 +1,11 @@
 from decimal import Decimal, ROUND_HALF_UP
+import json
 import re
+from importlib import resources
 
 
-COUNTRY_SYNONYMS = {
-    "us": "United States",
-    "usa": "United States",
-    "unitedstates": "United States",
-    "unitedstatesofamerica": "United States",
-    "uk": "United Kingdom",
-    "unitedkingdom": "United Kingdom",
-    "greatbritain": "United Kingdom",
-    "england": "United Kingdom",
-    "france": "France",
-    "italy": "Italy",
-    "spain": "Spain",
-    "portugal": "Portugal",
-    "germany": "Germany",
-    "ireland": "Ireland",
-    "canada": "Canada",
-    "mexico": "Mexico",
-    "argentina": "Argentina",
-    "chile": "Chile",
-    "australia": "Australia",
-    "newzealand": "New Zealand",
-    "southafrica": "South Africa",
-    "japan": "Japan",
-    "china": "China",
-}
+with resources.files("app.comparison").joinpath("country_synonyms.json").open("r", encoding="utf-8") as handle:
+    COUNTRY_SYNONYMS = json.load(handle)
 
 ML_PER_FLUID_OUNCE = Decimal("29.5735295625")
 

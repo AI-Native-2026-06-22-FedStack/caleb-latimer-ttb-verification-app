@@ -14,6 +14,7 @@ def test_health_returns_ok() -> None:
         "status": "ok",
         "service": "ttb-label-verification",
         "environment": "development",
+        "batch_max_items": 5,
     }
 
 
@@ -41,6 +42,8 @@ def test_frontend_loads() -> None:
     assert "Producer or Bottler" in response.text
     assert "Country" in response.text
     assert "Alcohol Percentage" in response.text
+    assert "Any common image file" in response.text
+    assert 'accept="image/*"' in response.text
     assert 'id="alcohol_by_volume"' in response.text
     assert 'type="number"' in response.text
     assert 'inputmode="decimal"' in response.text
