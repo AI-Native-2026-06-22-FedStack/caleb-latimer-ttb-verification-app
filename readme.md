@@ -1,6 +1,6 @@
 # Alcohol Label Verifier
 
-Alcohol Label Verifier is a proof-of-concept web app for checking alcohol label images against submitted application details. It extracts visible label text with a vision model, compares seven required fields, and returns an overall `APPROVED` or `NEEDS REVIEW` result with per-field details.
+Alcohol Label Verifier is a proof-of-concept web app for checking alcohol label images against submitted application details. It extracts visible label text with a vision model, compares seven required fields, and returns an overall `PASS` or `NEEDS_REVIEW` result with per-field details.
 
 Live app: https://ttb-label-verification-app-z8v3.onrender.com/
 
@@ -9,7 +9,7 @@ The app is deployed on Render's free tier, so the first request after idle time 
 ## Features
 
 - Single-label verification with image upload and seven application fields.
-- Batch verification for multiple image/data pairs with an approved / needs-review / error summary.
+- Batch verification for multiple image/data pairs with a pass / needs_review / error summary.
 - Per-field `PASS` / `FAIL` results showing expected-vs-found values.
 - Exact, case-sensitive government warning comparison.
 - Fuzzy or normalized comparison for brand, product type, producer, country, alcohol percentage, and bottle size.
@@ -51,7 +51,7 @@ Or, from left to right:
 | API layer | Accepts uploads, validates payloads, and returns JSON responses. |
 | Image preprocessing | Normalizes the uploaded file into compact JPEG inputs for the vision model. |
 | Vision service | Extracts visible label text into structured fields. |
-| Comparison engine | Compares extracted values against application data and produces `APPROVED` or `NEEDS REVIEW`. |
+| Comparison engine | Compares extracted values against application data and produces `PASS` or `NEEDS_REVIEW`. |
 
 ## Local Setup
 
@@ -68,7 +68,7 @@ Install dependencies:
 py -3.12 -m uv --cache-dir .uv-cache sync
 ```
 
-Create a local `.env` file. This file is intentionally ignored by git.
+Create a local `.env` file from the checked-in [.env.example](./.env.example) template. This file is intentionally ignored by git.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
@@ -120,7 +120,7 @@ Success response:
 
 ```json
 {
-  "verdict": "APPROVED",
+  "verdict": "PASS",
   "results": [
     { "field": "brand_name", "status": "PASS" }
   ]
@@ -206,7 +206,7 @@ Health check:
 
 The backend first preprocesses uploaded images into compact JPEG data URLs, then asks the vision model for structured JSON matching the seven label fields. The model is instructed to return `null` for unknown or unreadable fields and to copy the government warning verbatim.
 
-The comparison engine is pure Python over typed Pydantic data. It returns one field result per checked field and an overall verdict. Any failed field produces `NEEDS REVIEW`.
+The comparison engine is pure Python over typed Pydantic data. It returns one field result per checked field and an overall verdict. Any failed field produces `NEEDS_REVIEW`.
 
 Comparison strategies:
 
