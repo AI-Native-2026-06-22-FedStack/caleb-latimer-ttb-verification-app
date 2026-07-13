@@ -1,5 +1,5 @@
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_BATCH_ITEMS = 5;
+let MAX_BATCH_ITEMS = 5;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PLACEHOLDER_IMAGE_SRC =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='420' viewBox='0 0 640 420'%3E%3Crect width='640' height='420' fill='%23F0F4F8'/%3E%3Crect x='150' y='62' width='340' height='296' rx='18' fill='%23FFFFFF' stroke='%23005EA2' stroke-width='8'/%3E%3Cpath d='M232 158h176M232 208h176M232 258h128' stroke='%231A1A1A' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='428' cy='286' r='34' fill='%23005EA2'/%3E%3C/svg%3E";
@@ -7,9 +7,9 @@ const PLACEHOLDER_IMAGE_SRC =
 const FIELDS = [
   { key: "brand_name", label: "Brand Name", kind: "input" },
   { key: "class_type", label: "Type of Product", kind: "input" },
-  { key: "producer_name", label: "Producer or Bottler", kind: "input" },
+  { key: "producer", label: "Producer or Bottler", kind: "input" },
   { key: "country_of_origin", label: "Country", kind: "input" },
-  { key: "alcohol_by_volume", label: "Alcohol Percentage", kind: "number" },
+  { key: "abv", label: "Alcohol Percentage", kind: "number" },
   { key: "net_contents", label: "Bottle Size", kind: "input" },
   { key: "government_warning", label: "Government Warning", kind: "textarea" },
 ];
@@ -59,6 +59,7 @@ let batchNextId = 1;
 let batchProgressTimer = null;
 const batchPreviewUrls = new Map();
 
+loadRuntimeConfig();
 singleModeButton.addEventListener("click", () => setMode("single"));
 batchModeButton.addEventListener("click", () => setMode("batch"));
 
@@ -124,6 +125,23 @@ batchForm.addEventListener("reset", (event) => {
 
 resetBatchCards();
 
+async function loadRuntimeConfig() {
+  try {
+    const response = await fetch("/health", { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      return;
+    }
+
+    const body = await response.json();
+    if (body && Number.isInteger(body.batch_max_items) && body.batch_max_items > 0) {
+      MAX_BATCH_ITEMS = body.batch_max_items;
+      updateBatchCardNumbers();
+    }
+  } catch {
+    return;
+  }
+}
+
 function setMode(mode) {
   const singleActive = mode === "single";
   singlePanel.hidden = !singleActive;
@@ -174,7 +192,7 @@ function validateSingleForm() {
     const value = fieldElement(field.key).value.trim();
     if (!value) {
       errors.push(`${field.label} is required.`);
-    } else if (field.key === "alcohol_by_volume" && !isValidAlcoholPercentage(value)) {
+    } else if (field.key === "abv" && !isValidAlcoholPercentage(value)) {
       errors.push("Alcohol percentage must be a number from 0 to 100.");
     }
   }
@@ -432,7 +450,7 @@ function validateBatchItems(items) {
     for (const field of FIELDS) {
       if (!item.data[field.key]) {
         errors.push(`${labelName}: ${field.label} is required.`);
-      } else if (field.key === "alcohol_by_volume" && !isValidAlcoholPercentage(item.data[field.key])) {
+      } else if (field.key === "abv" && !isValidAlcoholPercentage(item.data[field.key])) {
         errors.push(`${labelName}: Alcohol percentage must be a number from 0 to 100.`);
       }
     }
@@ -560,7 +578,7 @@ function plainDetail(detail) {
 }
 
 function renderResults(data) {
-  const approved = data.verdict === "PASS";
+  const approved = data.overall_verdict === "APPROVED";
   const banner = document.createElement("div");
   banner.className = approved ? "verdict verdict-approved" : "verdict verdict-review";
   banner.textContent = approved ? "APPROVED" : "NEEDS REVIEW";
@@ -589,13 +607,12 @@ function renderBatchResults(data) {
   const title = document.createElement("h2");
   title.textContent = "Batch Results";
 
-  const summary = data.summary || { total: 0, passed: 0, needs_review: 0, errors: 0 };
+  const summary = data.summary || { total: 0, passed: 0, needs_review: 0 };
   const summaryGrid = document.createElement("div");
   summaryGrid.className = "batch-summary-grid";
   summaryGrid.append(
     summaryTile("Passed", summary.passed, "summary-pass"),
     summaryTile("Needs Review", summary.needs_review, "summary-review"),
-    summaryTile("Errors", summary.errors, "summary-error"),
     summaryTile("Total", summary.total, "summary-total"),
   );
 
@@ -606,7 +623,7 @@ function renderBatchResults(data) {
 
   const list = document.createElement("div");
   list.className = "batch-result-list";
-  for (const item of data.results || []) {
+  for (const item of data.items || []) {
     list.appendChild(renderBatchItem(item));
   }
 
@@ -689,7 +706,7 @@ function renderBatchItem(item) {
 }
 
 function batchItemClass(status) {
-  if (status === "PASS") {
+  if (status === "APPROVED") {
     return "batch-item-pass";
   }
   if (status === "NEEDS_REVIEW") {
@@ -699,7 +716,7 @@ function batchItemClass(status) {
 }
 
 function batchStatusText(status) {
-  if (status === "PASS") {
+  if (status === "APPROVED") {
     return "APPROVED";
   }
   if (status === "NEEDS_REVIEW") {
@@ -727,7 +744,11 @@ function renderFieldResult(result) {
 
   if (result.status === "FAIL") {
     row.appendChild(detailBlock("You entered", displayValue(result.expected)));
-    row.appendChild(detailBlock("Label shows", displayValue(result.actual)));
+    if (result.field === "government_warning") {
+      row.appendChild(detailBlock("Label shows", displayRawValue(result.found)));
+    } else {
+      row.appendChild(detailBlock("Label shows", displayValue(result.found)));
+    }
     row.appendChild(detailBlock("Why", plainComparisonMessage(result.message)));
   } else {
     const passed = document.createElement("p");
@@ -846,6 +867,13 @@ function fieldLabel(key) {
 
 function displayValue(value) {
   if (typeof value !== "string" || !value.trim()) {
+    return "Not found";
+  }
+  return value;
+}
+
+function displayRawValue(value) {
+  if (typeof value !== "string" || !value.length) {
     return "Not found";
   }
   return value;

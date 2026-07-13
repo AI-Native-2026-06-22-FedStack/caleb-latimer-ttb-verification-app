@@ -35,9 +35,9 @@
             <h2 id="photo-heading">Label Image File</h2>
             <label class="file-picker" for="image">
               <span class="file-picker-title">Choose Label Image</span>
-              <span class="file-picker-note">JPEG, PNG, or WebP</span>
+              <span class="file-picker-note">Any common image file</span>
             </label>
-            <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+            <input id="image" name="image" type="file" accept="image/*">
             <div id="image-preview" class="image-preview">
               <img id="preview-image" alt="No label image selected" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='420' viewBox='0 0 640 420'%3E%3Crect width='640' height='420' fill='%23F0F4F8'/%3E%3Crect x='150' y='62' width='340' height='296' rx='18' fill='%23FFFFFF' stroke='%23005EA2' stroke-width='8'/%3E%3Cpath d='M232 158h176M232 208h176M232 258h128' stroke='%231A1A1A' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='428' cy='286' r='34' fill='%23005EA2'/%3E%3C/svg%3E">
               <p id="preview-details">No label image selected.</p>
@@ -57,7 +57,7 @@
               </label>
               <label class="field">
                 <span>Producer or Bottler</span>
-                <input id="producer_name" name="producer_name" type="text" autocomplete="off" required>
+                <input id="producer" name="producer" type="text" autocomplete="off" required>
               </label>
               <label class="field">
                 <span>Country</span>
@@ -65,7 +65,7 @@
               </label>
               <label class="field">
                 <span>Alcohol Percentage</span>
-                <input id="alcohol_by_volume" name="alcohol_by_volume" type="number" inputmode="decimal" min="0" max="100" step="0.1" required>
+                <input id="abv" name="abv" type="number" inputmode="decimal" min="0" max="100" step="0.1" required>
               </label>
               <label class="field">
                 <span>Bottle Size</span>

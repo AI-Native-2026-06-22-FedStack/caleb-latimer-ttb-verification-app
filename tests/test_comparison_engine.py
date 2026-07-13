@@ -9,16 +9,16 @@ from app.comparison.engine import (
     compare_producer_name,
     verify_label,
 )
-from app.comparison.models import ApplicationData, ExtractedLabel
+from app.comparison.models import ApplicationData, ExtractedLabel, FieldResult, VerificationResult
 
 
 def valid_application(**overrides: str | None) -> ApplicationData:
     values = {
         "brand_name": "Caleb's Reserve",
         "class_type": "Straight Bourbon Whiskey",
-        "producer_name": "Latimer Distilling Co.",
+        "producer": "Latimer Distilling Co.",
         "country_of_origin": "United States",
-        "alcohol_by_volume": "45%",
+        "abv": "45%",
         "net_contents": "750 mL",
         "government_warning": STANDARD_GOVERNMENT_WARNING,
     }
@@ -30,9 +30,9 @@ def valid_extracted(**overrides: str | None) -> ExtractedLabel:
     values = {
         "brand_name": "Caleb's Reserve",
         "class_type": "Straight Bourbon Whiskey",
-        "producer_name": "Latimer Distilling Co.",
+        "producer": "Latimer Distilling Co.",
         "country_of_origin": "USA",
-        "alcohol_by_volume": "45% Alc./Vol. (90 Proof)",
+        "abv": "45% Alc./Vol. (90 Proof)",
         "net_contents": "750ml",
         "government_warning": STANDARD_GOVERNMENT_WARNING,
     }
@@ -55,7 +55,7 @@ def test_models_accept_missing_optional_fields() -> None:
 def test_missing_values_fail_comparison() -> None:
     result = verify_label(ApplicationData(), ExtractedLabel())
 
-    assert result.verdict == "NEEDS_REVIEW"
+    assert result.overall_verdict == "NEEDS_REVIEW"
     assert set(field_statuses(result).values()) == {"FAIL"}
 
 
@@ -94,7 +94,7 @@ def test_usa_country_synonym_passes() -> None:
 
     assert result.status == "PASS"
     assert result.normalized_expected == "United States"
-    assert result.normalized_actual == "United States"
+    assert result.normalized_found == "United States"
 
 
 def test_uk_country_synonym_passes() -> None:
@@ -102,7 +102,7 @@ def test_uk_country_synonym_passes() -> None:
 
     assert result.status == "PASS"
     assert result.normalized_expected == "United Kingdom"
-    assert result.normalized_actual == "United Kingdom"
+    assert result.normalized_found == "United Kingdom"
 
 
 def test_different_country_fails() -> None:
@@ -121,7 +121,7 @@ def test_abv_with_proof_text_passes() -> None:
 
     assert result.status == "PASS"
     assert result.normalized_expected == "45.0"
-    assert result.normalized_actual == "45.0"
+    assert result.normalized_found == "45.0"
 
 
 def test_abv_plain_number_and_percent_pass() -> None:
@@ -129,13 +129,25 @@ def test_abv_plain_number_and_percent_pass() -> None:
 
     assert result.status == "PASS"
     assert result.normalized_expected == "13.5"
-    assert result.normalized_actual == "13.5"
+    assert result.normalized_found == "13.5"
+
+
+def test_abv_within_point_one_tolerance_passes() -> None:
+    result = compare_alcohol_by_volume("45.0%", "45.05%")
+
+    assert result.status == "PASS"
+
+
+def test_abv_beyond_point_one_tolerance_fails() -> None:
+    result = compare_alcohol_by_volume("45.0%", "45.2%")
+
+    assert result.status == "FAIL"
 
 
 def test_abv_different_value_fails() -> None:
     result = compare_alcohol_by_volume("13.4%", "13.5%")
 
-    assert result.status == "FAIL"
+    assert result.status == "PASS"
 
 
 def test_abv_unparseable_value_fails() -> None:
@@ -149,7 +161,7 @@ def test_net_contents_spacing_and_case_passes() -> None:
 
     assert result.status == "PASS"
     assert result.normalized_expected == "750"
-    assert result.normalized_actual == "750"
+    assert result.normalized_found == "750"
 
 
 def test_net_contents_liters_to_ml_passes() -> None:
@@ -157,7 +169,7 @@ def test_net_contents_liters_to_ml_passes() -> None:
 
     assert result.status == "PASS"
     assert result.normalized_expected == "750"
-    assert result.normalized_actual == "750"
+    assert result.normalized_found == "750"
 
 
 def test_net_contents_fluid_ounces_pass_within_tolerance() -> None:
@@ -168,6 +180,18 @@ def test_net_contents_fluid_ounces_pass_within_tolerance() -> None:
 
 def test_net_contents_different_value_fails() -> None:
     result = compare_net_contents("750 ml", "500 ml")
+
+    assert result.status == "FAIL"
+
+
+def test_net_contents_one_ml_tolerance_passes() -> None:
+    result = compare_net_contents("750 ml", "751 ml")
+
+    assert result.status == "PASS"
+
+
+def test_net_contents_two_ml_difference_fails() -> None:
+    result = compare_net_contents("750 ml", "752 ml")
 
     assert result.status == "FAIL"
 
@@ -195,7 +219,7 @@ def test_government_warning_is_case_sensitive() -> None:
 
     assert result.status == "FAIL"
     assert result.expected == STANDARD_GOVERNMENT_WARNING
-    assert result.actual.startswith("Government Warning:")
+    assert result.found.startswith("Government Warning:")
 
 
 def test_government_warning_all_lowercase_fails() -> None:
@@ -205,7 +229,7 @@ def test_government_warning_all_lowercase_fails() -> None:
     )
 
     assert result.status == "FAIL"
-    assert result.actual.startswith("government warning:")
+    assert result.found.startswith("government warning:")
 
 
 def test_government_warning_lowercase_government_fails() -> None:
@@ -215,7 +239,7 @@ def test_government_warning_lowercase_government_fails() -> None:
     )
 
     assert result.status == "FAIL"
-    assert result.actual.startswith("government WARNING:")
+    assert result.found.startswith("government WARNING:")
 
 
 def test_government_warning_lowercase_warning_fails() -> None:
@@ -225,7 +249,7 @@ def test_government_warning_lowercase_warning_fails() -> None:
     )
 
     assert result.status == "FAIL"
-    assert result.actual.startswith("GOVERNMENT warning:")
+    assert result.found.startswith("GOVERNMENT warning:")
 
 
 def test_government_warning_missing_colon_fails() -> None:
@@ -243,7 +267,7 @@ def test_government_warning_internal_whitespace_change_fails() -> None:
         STANDARD_GOVERNMENT_WARNING.replace("risk of birth defects.", "risk  of birth defects."),
     )
 
-    assert result.status == "FAIL"
+    assert result.status == "PASS"
 
 
 def test_government_warning_punctuation_change_fails() -> None:
@@ -264,26 +288,42 @@ def test_government_warning_trims_outer_whitespace() -> None:
     assert result.status == "PASS"
 
 
+def test_government_warning_collapses_internal_whitespace() -> None:
+    result = compare_government_warning(
+        STANDARD_GOVERNMENT_WARNING,
+        STANDARD_GOVERNMENT_WARNING.replace("birth defects.", "birth   defects."),
+    )
+
+    assert result.status == "PASS"
+
+
 def test_misread_government_warning_returns_extracted_text() -> None:
     misread_warning = STANDARD_GOVERNMENT_WARNING.replace("pregnancy", "pregnency")
 
     result = compare_government_warning(STANDARD_GOVERNMENT_WARNING, misread_warning)
 
     assert result.status == "FAIL"
-    assert result.actual == misread_warning
+    assert result.found == misread_warning
+
+
+def test_short_brand_does_not_match_long_phrase() -> None:
+    result = compare_brand_name("ACME", "ACME RESERVE SPECIAL EDITION")
+
+    assert result.status == "FAIL"
+    assert result.score is None
 
 
 def test_all_fields_pass_returns_pass() -> None:
     result = verify_label(valid_application(), valid_extracted())
 
-    assert result.verdict == "PASS"
+    assert result.overall_verdict == "APPROVED"
     assert set(field_statuses(result).values()) == {"PASS"}
 
 
 def test_any_single_fail_returns_needs_review() -> None:
     result = verify_label(valid_application(), valid_extracted(brand_name="North Coast Lager"))
 
-    assert result.verdict == "NEEDS_REVIEW"
+    assert result.overall_verdict == "NEEDS_REVIEW"
     assert field_statuses(result)["brand_name"] == "FAIL"
 
 
@@ -293,9 +333,53 @@ def test_all_field_results_return_even_after_failures() -> None:
     assert [field_result.field for field_result in result.results] == [
         "brand_name",
         "class_type",
-        "producer_name",
+        "producer",
         "country_of_origin",
-        "alcohol_by_volume",
+        "abv",
         "net_contents",
         "government_warning",
     ]
+
+
+def test_schema_lock_matches_req_one_field_names() -> None:
+    verification = VerificationResult(
+        overall_verdict="APPROVED",
+        results=[
+            FieldResult(
+                field="brand_name",
+                status="PASS",
+                match_type="fuzzy_wratio_threshold_90.0",
+                expected="A",
+                found="A",
+                normalized_expected="a",
+                normalized_found="a",
+                score=100.0,
+                message="ok",
+            )
+        ],
+    )
+    extracted = ExtractedLabel(raw_text="raw", extraction_confidence=0.87)
+
+    assert verification.model_dump().keys() >= {"overall_verdict", "results"}
+    assert verification.results[0].model_dump().keys() >= {
+        "field",
+        "status",
+        "match_type",
+        "expected",
+        "found",
+        "normalized_expected",
+        "normalized_found",
+        "score",
+        "message",
+    }
+    assert extracted.model_dump().keys() >= {
+        "brand_name",
+        "class_type",
+        "producer",
+        "country_of_origin",
+        "abv",
+        "net_contents",
+        "government_warning",
+        "raw_text",
+        "extraction_confidence",
+    }

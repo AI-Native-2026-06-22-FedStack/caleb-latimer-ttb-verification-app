@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.settings import settings
-from app.verification import request_validation_error_response, router as verification_router
+from app.verification import get_vision_service, request_validation_error_response, router as verification_router
 from app.vision.service import VisionConfigurationError, warm_default_openai_client
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         warm_default_openai_client()
+        get_vision_service()
     except VisionConfigurationError:
         logger.info("Vision service is not configured; skipping client warmup.")
     except Exception:
@@ -37,11 +38,12 @@ async def request_validation_exception_handler(_, exc: RequestValidationError):
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health() -> dict[str, str | int]:
     return {
         "status": "ok",
         "service": "ttb-label-verification",
         "environment": settings.app_env,
+        "batch_max_items": int(settings.batch_max_items) if str(settings.batch_max_items).isdigit() else 5,
     }
 
 

@@ -28,9 +28,9 @@ JPEG_QUALITY = 65
 EXTRACTION_FIELD_NAMES = (
     "brand_name",
     "class_type",
-    "producer_name",
+    "producer",
     "country_of_origin",
-    "alcohol_by_volume",
+    "abv",
     "net_contents",
     "government_warning",
 )
@@ -41,9 +41,9 @@ USER_PROMPT = """
 Extract these seven visible alcohol label fields:
 - brand_name
 - class_type
-- producer_name
+- producer
 - country_of_origin
-- alcohol_by_volume
+- abv
 - net_contents
 - government_warning
 
@@ -86,13 +86,15 @@ class StructuredExtractedLabel(BaseModel):
 
     brand_name: str | None = Field(description="Visible brand name, or null if unknown.")
     class_type: str | None = Field(description="Visible class or type designation, or null if unknown.")
-    producer_name: str | None = Field(description="Visible producer, bottler, or importer name, or null.")
+    producer: str | None = Field(description="Visible producer, bottler, or importer name, or null.")
     country_of_origin: str | None = Field(description="Visible country of origin, or null if unknown.")
-    alcohol_by_volume: str | None = Field(description="Visible alcohol by volume text, or null if unknown.")
+    abv: str | None = Field(description="Visible alcohol by volume text, or null if unknown.")
     net_contents: str | None = Field(description="Visible net contents text, or null if unknown.")
     government_warning: str | None = Field(
         description="Government warning copied exactly as visible, or null if unknown."
     )
+    raw_text: str | None = Field(default=None, description="Raw label text returned by the vision model.")
+    extraction_confidence: float | None = Field(default=None, description="Overall extraction confidence.")
 
 
 class VisionClientProtocol(Protocol):
