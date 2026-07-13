@@ -276,7 +276,7 @@ def test_misread_government_warning_returns_extracted_text() -> None:
 def test_all_fields_pass_returns_pass() -> None:
     result = verify_label(valid_application(), valid_extracted())
 
-    assert result.verdict == "PASS"
+    assert result.verdict == "APPROVED"
     assert set(field_statuses(result).values()) == {"PASS"}
 
 

@@ -185,7 +185,7 @@ def test_verify_success_returns_full_verification_result(sample_image_bytes: byt
 
     assert response.status_code == 200
     body = response.json()
-    assert body["verdict"] == "PASS"
+    assert body["verdict"] == "APPROVED"
     assert body["latency_ms"] >= 0
     assert body["timings_ms"]["request_total_ms"] >= 0
     assert body["timings_ms"]["extraction_total_ms"] >= 0
@@ -225,7 +225,7 @@ def test_verify_sample_image_uses_development_fallback_when_provider_connection_
 
     assert response.status_code == 200
     body = response.json()
-    assert body["verdict"] == "PASS"
+    assert body["verdict"] == "APPROVED"
     assert body["vision_model"] == "local-sample-fallback"
     assert body["extraction_status"] == "COMPLETE"
     assert body["timings_ms"]["vision_fallback_ms"] == 0.0
@@ -511,7 +511,7 @@ def test_verify_logs_latency(sample_image_bytes: bytes, caplog: pytest.LogCaptur
 
     assert response.status_code == 200
     assert "Verification completed in" in caplog.text
-    assert "verdict PASS" in caplog.text
+    assert "verdict APPROVED" in caplog.text
 
 
 def test_verify_logs_five_second_budget_warning(
@@ -541,8 +541,8 @@ def test_verify_batch_processes_three_labels_and_preserves_order(sample_image_by
     assert body["summary"] == {"total": 3, "passed": 3, "needs_review": 0, "errors": 0}
     assert [item["index"] for item in body["results"]] == [0, 1, 2]
     assert [item["filename"] for item in body["results"]] == ["label-1.png", "label-2.png", "label-3.png"]
-    assert {item["status"] for item in body["results"]} == {"PASS"}
-    assert all(item["result"]["verdict"] == "PASS" for item in body["results"])
+    assert {item["status"] for item in body["results"]} == {"APPROVED"}
+    assert all(item["result"]["verdict"] == "APPROVED" for item in body["results"])
     assert all(len(item["result"]["results"]) == 7 for item in body["results"])
     assert len(service.calls) == 3
 
@@ -564,7 +564,7 @@ def test_verify_batch_summary_counts_pass_review_and_item_error(sample_image_byt
     assert response.status_code == 200
     body = response.json()
     assert body["summary"] == {"total": 3, "passed": 1, "needs_review": 1, "errors": 1}
-    assert [item["status"] for item in body["results"]] == ["PASS", "NEEDS_REVIEW", "ERROR"]
+    assert [item["status"] for item in body["results"]] == ["APPROVED", "NEEDS_REVIEW", "ERROR"]
     assert body["results"][1]["result"]["verdict"] == "NEEDS_REVIEW"
     brand_result = next(
         result for result in body["results"][1]["result"]["results"] if result["field"] == "brand_name"
@@ -585,7 +585,7 @@ def test_verify_batch_isolates_provider_error_to_one_item() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0, "errors": 1}
-    assert [item["status"] for item in body["results"]] == ["PASS", "ERROR", "PASS"]
+    assert [item["status"] for item in body["results"]] == ["APPROVED", "ERROR", "APPROVED"]
     assert body["results"][1]["error"]["code"] == "vision_extraction_failed"
     assert "Traceback" not in response.text
     assert len(service.calls) == 3
@@ -603,7 +603,7 @@ def test_verify_batch_isolates_bad_file_type_to_one_item(sample_image_bytes: byt
     assert response.status_code == 200
     body = response.json()
     assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0, "errors": 1}
-    assert [item["status"] for item in body["results"]] == ["PASS", "ERROR", "PASS"]
+    assert [item["status"] for item in body["results"]] == ["APPROVED", "ERROR", "APPROVED"]
     assert body["results"][1]["error"]["code"] == "unsupported_image_type"
     assert len(service.calls) == 2
 

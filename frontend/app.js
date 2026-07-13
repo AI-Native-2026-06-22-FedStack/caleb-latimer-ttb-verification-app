@@ -578,7 +578,7 @@ function plainDetail(detail) {
 }
 
 function renderResults(data) {
-  const approved = data.verdict === "PASS";
+  const approved = data.verdict === "APPROVED";
   const banner = document.createElement("div");
   banner.className = approved ? "verdict verdict-approved" : "verdict verdict-review";
   banner.textContent = approved ? "APPROVED" : "NEEDS REVIEW";
@@ -707,7 +707,7 @@ function renderBatchItem(item) {
 }
 
 function batchItemClass(status) {
-  if (status === "PASS") {
+  if (status === "APPROVED") {
     return "batch-item-pass";
   }
   if (status === "NEEDS_REVIEW") {
@@ -717,7 +717,7 @@ function batchItemClass(status) {
 }
 
 function batchStatusText(status) {
-  if (status === "PASS") {
+  if (status === "APPROVED") {
     return "APPROVED";
   }
   if (status === "NEEDS_REVIEW") {

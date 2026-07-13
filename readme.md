@@ -85,6 +85,16 @@ py -3.12 -m uv --cache-dir .uv-cache run pytest
 
 The test suite covers the pure comparison engine, strict government warning matching, vision-service mocking and parsing, `/verify`, `/verify/batch`, validation errors, and frontend smoke checks.
 
+## Live Smoke Check
+
+Run the deployed smoke check with:
+
+```powershell
+py -3.12 scripts/live_checklist.py --runs 5
+```
+
+It posts the checked-in sample label image to the live `/verify` endpoint, validates the JSON response shape, and prints a p50 latency summary.
+
 ## Deployment
 
 The app deploys to Render using `render.yaml`.

@@ -51,7 +51,7 @@ class BatchVerificationResult(BaseModel):
 def summarize_batch_results(results: list[BatchItemResult]) -> BatchSummary:
     return BatchSummary(
         total=len(results),
-        passed=sum(1 for item in results if item.status == "PASS"),
+        passed=sum(1 for item in results if item.status == "APPROVED"),
         needs_review=sum(1 for item in results if item.status == "NEEDS_REVIEW"),
         errors=sum(1 for item in results if item.status == "ERROR"),
     )

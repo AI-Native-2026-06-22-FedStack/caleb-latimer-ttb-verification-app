@@ -32,7 +32,7 @@ def verify_label(application: ApplicationData, extracted: ExtractedLabel) -> Ver
         compare_net_contents(application.net_contents, extracted.net_contents),
         compare_government_warning(application.government_warning, extracted.government_warning),
     ]
-    verdict = "NEEDS_REVIEW" if any(result.status == "FAIL" for result in results) else "PASS"
+    verdict = "NEEDS_REVIEW" if any(result.status == "FAIL" for result in results) else "APPROVED"
     return VerificationResult(verdict=verdict, results=results)
 
 

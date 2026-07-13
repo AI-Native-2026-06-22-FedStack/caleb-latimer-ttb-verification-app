@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 
 FieldStatus = Literal["PASS", "FAIL"]
-VerificationVerdict = Literal["PASS", "NEEDS_REVIEW"]
+VerificationVerdict = Literal["APPROVED", "NEEDS_REVIEW"]
 ExtractionStatus = Literal["COMPLETE", "PARTIAL", "EMPTY"]
 
 
