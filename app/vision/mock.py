@@ -3,13 +3,15 @@ from app.comparison.models import ExtractedLabel
 
 
 MOCK_EXTRACTED_LABEL = ExtractedLabel(
-    brand_name="OLD TOM",
+    brand_name="OLD TOM DISTILLERY",
     class_type="Kentucky Straight Bourbon Whiskey",
-    producer_name="DISTILLERY",
-    country_of_origin="USA",
-    alcohol_by_volume="45% Alc./Vol. (90 Proof)",
-    net_contents="NET CONTENTS 750 mL",
+    producer="OLD TOM DISTILLERY",
+    country_of_origin="United States",
+    abv="45%",
+    net_contents="750 mL",
     government_warning=STANDARD_GOVERNMENT_WARNING,
+    raw_text="OLD TOM DISTILLERY",
+    extraction_confidence=0.99,
 )
 
 

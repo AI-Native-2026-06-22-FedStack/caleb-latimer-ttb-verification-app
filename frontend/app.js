@@ -7,9 +7,9 @@ const PLACEHOLDER_IMAGE_SRC =
 const FIELDS = [
   { key: "brand_name", label: "Brand Name", kind: "input" },
   { key: "class_type", label: "Type of Product", kind: "input" },
-  { key: "producer_name", label: "Producer or Bottler", kind: "input" },
+  { key: "producer", label: "Producer or Bottler", kind: "input" },
   { key: "country_of_origin", label: "Country", kind: "input" },
-  { key: "alcohol_by_volume", label: "Alcohol Percentage", kind: "number" },
+  { key: "abv", label: "Alcohol Percentage", kind: "number" },
   { key: "net_contents", label: "Bottle Size", kind: "input" },
   { key: "government_warning", label: "Government Warning", kind: "textarea" },
 ];
@@ -192,7 +192,7 @@ function validateSingleForm() {
     const value = fieldElement(field.key).value.trim();
     if (!value) {
       errors.push(`${field.label} is required.`);
-    } else if (field.key === "alcohol_by_volume" && !isValidAlcoholPercentage(value)) {
+    } else if (field.key === "abv" && !isValidAlcoholPercentage(value)) {
       errors.push("Alcohol percentage must be a number from 0 to 100.");
     }
   }
@@ -450,7 +450,7 @@ function validateBatchItems(items) {
     for (const field of FIELDS) {
       if (!item.data[field.key]) {
         errors.push(`${labelName}: ${field.label} is required.`);
-      } else if (field.key === "alcohol_by_volume" && !isValidAlcoholPercentage(item.data[field.key])) {
+      } else if (field.key === "abv" && !isValidAlcoholPercentage(item.data[field.key])) {
         errors.push(`${labelName}: Alcohol percentage must be a number from 0 to 100.`);
       }
     }
@@ -578,7 +578,7 @@ function plainDetail(detail) {
 }
 
 function renderResults(data) {
-  const approved = data.verdict === "APPROVED";
+  const approved = data.overall_verdict === "APPROVED";
   const banner = document.createElement("div");
   banner.className = approved ? "verdict verdict-approved" : "verdict verdict-review";
   banner.textContent = approved ? "APPROVED" : "NEEDS REVIEW";
@@ -607,13 +607,12 @@ function renderBatchResults(data) {
   const title = document.createElement("h2");
   title.textContent = "Batch Results";
 
-  const summary = data.summary || { total: 0, passed: 0, needs_review: 0, errors: 0 };
+  const summary = data.summary || { total: 0, passed: 0, needs_review: 0 };
   const summaryGrid = document.createElement("div");
   summaryGrid.className = "batch-summary-grid";
   summaryGrid.append(
     summaryTile("Passed", summary.passed, "summary-pass"),
     summaryTile("Needs Review", summary.needs_review, "summary-review"),
-    summaryTile("Errors", summary.errors, "summary-error"),
     summaryTile("Total", summary.total, "summary-total"),
   );
 
@@ -624,7 +623,7 @@ function renderBatchResults(data) {
 
   const list = document.createElement("div");
   list.className = "batch-result-list";
-  for (const item of data.results || []) {
+  for (const item of data.items || []) {
     list.appendChild(renderBatchItem(item));
   }
 
@@ -746,9 +745,9 @@ function renderFieldResult(result) {
   if (result.status === "FAIL") {
     row.appendChild(detailBlock("You entered", displayValue(result.expected)));
     if (result.field === "government_warning") {
-      row.appendChild(detailBlock("Label shows", displayRawValue(result.actual)));
+      row.appendChild(detailBlock("Label shows", displayRawValue(result.found)));
     } else {
-      row.appendChild(detailBlock("Label shows", displayValue(result.actual)));
+      row.appendChild(detailBlock("Label shows", displayValue(result.found)));
     }
     row.appendChild(detailBlock("Why", plainComparisonMessage(result.message)));
   } else {

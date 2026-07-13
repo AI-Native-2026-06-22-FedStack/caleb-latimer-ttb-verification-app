@@ -75,11 +75,13 @@ def test_extract_label_returns_structured_output() -> None:
         structured_label(
             brand_name="Caleb's Reserve",
             class_type="Straight Bourbon Whiskey",
-            producer_name="Latimer Distilling Co.",
+            producer="Latimer Distilling Co.",
             country_of_origin="USA",
-            alcohol_by_volume="45% Alc./Vol. (90 Proof)",
+            abv="45% Alc./Vol. (90 Proof)",
             net_contents="750 mL",
             government_warning="GOVERNMENT WARNING: readable warning text",
+            raw_text="CALLED OUT RAW TEXT",
+            extraction_confidence=0.91,
         )
     )
 
@@ -88,6 +90,8 @@ def test_extract_label_returns_structured_output() -> None:
     assert isinstance(result, ExtractedLabel)
     assert result.brand_name == "Caleb's Reserve"
     assert result.government_warning == "GOVERNMENT WARNING: readable warning text"
+    assert result.raw_text == "CALLED OUT RAW TEXT"
+    assert result.extraction_confidence == 0.91
 
 
 def test_unknown_fields_remain_none() -> None:
@@ -146,9 +150,9 @@ def test_blurry_angled_glare_partial_response_returns_partial_data() -> None:
         structured_label(
             brand_name="Partial Brand",
             class_type=None,
-            producer_name=None,
+            producer=None,
             country_of_origin=None,
-            alcohol_by_volume="12.5%",
+            abv="12.5%",
             net_contents=None,
             government_warning=None,
         )
@@ -157,7 +161,7 @@ def test_blurry_angled_glare_partial_response_returns_partial_data() -> None:
     result = VisionService(client=fake_client).extract_label(make_image())
 
     assert result.brand_name == "Partial Brand"
-    assert result.alcohol_by_volume == "12.5%"
+    assert result.abv == "12.5%"
     assert result.government_warning is None
 
 
@@ -336,5 +340,5 @@ def test_script_mock_mode_prints_populated_extracted_label(capsys: pytest.Captur
     output = capsys.readouterr().out
 
     assert exit_code == 0
-    assert '"brand_name": "OLD TOM"' in output
+    assert '"brand_name": "OLD TOM DISTILLERY"' in output
     assert '"government_warning": "GOVERNMENT WARNING:' in output

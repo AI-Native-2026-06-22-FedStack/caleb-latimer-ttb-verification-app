@@ -6,13 +6,13 @@ def test_frontend_smoke_mentions_fetch_submission_payload() -> None:
 
     assert 'fetch("/verify"' in source
     assert 'formData.append("image", selectedImage())' in source
-    assert "displayRawValue(result.actual)" in source
+    assert "displayRawValue(result.found)" in source
     for field in [
         "brand_name",
         "class_type",
-        "producer_name",
+        "producer",
         "country_of_origin",
-        "alcohol_by_volume",
+        "abv",
         "net_contents",
         "government_warning",
     ]:

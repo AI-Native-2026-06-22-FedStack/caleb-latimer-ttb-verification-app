@@ -14,7 +14,7 @@ from app.comparison import ApplicationData, ExtractedLabel, VerificationResult
 from app.settings import settings
 from app.verification.batch import (
     BatchItemResult,
-    BatchVerificationResult,
+    BatchResult,
     batch_error_result,
     count_extracted_fields,
     elapsed_ms,
@@ -131,16 +131,16 @@ async def verify(
     outcome.extracted_field_count = count_extracted_fields(extracted)
     outcome.extraction_status = extraction_status_for_count(outcome.extracted_field_count)
     outcome.vision_model = vision_model_name(vision_service)
-    log_latency(elapsed_ms=request_total_ms, verdict=outcome.verdict)
+    log_latency(elapsed_ms=request_total_ms, verdict=outcome.overall_verdict)
     return outcome
 
 
-@router.post("/verify/batch", response_model=BatchVerificationResult, response_model_exclude_none=True)
+@router.post("/verify/batch", response_model=BatchResult, response_model_exclude_none=True)
 async def verify_batch(
     images: list[UploadFile] | None = File(default=None),
     application_data: str | None = Form(default=None),
     vision_service: VisionService = Depends(get_vision_service),
-) -> BatchVerificationResult | JSONResponse:
+) -> BatchResult | JSONResponse:
     batch_start = perf_counter()
 
     base_errors = _validate_batch_required_parts(images=images, application_data=application_data)
@@ -220,8 +220,13 @@ async def verify_batch(
     results.sort(key=lambda item: item.index)
     latency_ms = elapsed_ms(batch_start)
     summary = summarize_batch_results(results)
-    log_batch_latency(elapsed_ms=latency_ms, passed=summary.passed, needs_review=summary.needs_review, errors=summary.errors)
-    return BatchVerificationResult(summary=summary, results=results, latency_ms=latency_ms)
+    log_batch_latency(
+        elapsed_ms=latency_ms,
+        passed=summary.passed,
+        needs_review=summary.needs_review,
+        errors=sum(1 for item in results if item.status == "ERROR"),
+    )
+    return BatchResult(summary=summary, items=results, latency_ms=latency_ms)
 
 
 def request_validation_error_response(exc: RequestValidationError) -> JSONResponse:

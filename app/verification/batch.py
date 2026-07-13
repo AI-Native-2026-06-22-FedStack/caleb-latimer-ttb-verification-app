@@ -31,7 +31,6 @@ class BatchSummary(BaseModel):
     total: int
     passed: int
     needs_review: int
-    errors: int
 
 
 class BatchItemResult(BaseModel):
@@ -42,9 +41,9 @@ class BatchItemResult(BaseModel):
     error: ApiError | None = None
 
 
-class BatchVerificationResult(BaseModel):
+class BatchResult(BaseModel):
     summary: BatchSummary
-    results: list[BatchItemResult]
+    items: list[BatchItemResult]
     latency_ms: float
 
 
@@ -53,7 +52,6 @@ def summarize_batch_results(results: list[BatchItemResult]) -> BatchSummary:
         total=len(results),
         passed=sum(1 for item in results if item.status == "APPROVED"),
         needs_review=sum(1 for item in results if item.status == "NEEDS_REVIEW"),
-        errors=sum(1 for item in results if item.status == "ERROR"),
     )
 
 
@@ -94,7 +92,7 @@ async def verify_batch_item(
         return BatchItemResult(
             index=index,
             filename=filename,
-            status=outcome.verdict,
+            status=outcome.overall_verdict,
             result=outcome,
         )
     except (VisionConfigurationError, VisionImageError, VisionTimeoutError, VisionExtractionError):

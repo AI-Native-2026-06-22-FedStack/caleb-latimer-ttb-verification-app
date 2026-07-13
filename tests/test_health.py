@@ -44,7 +44,7 @@ def test_frontend_loads() -> None:
     assert "Alcohol Percentage" in response.text
     assert "Any common image file" in response.text
     assert 'accept="image/*"' in response.text
-    assert 'id="alcohol_by_volume"' in response.text
+    assert 'id="abv"' in response.text
     assert 'type="number"' in response.text
     assert 'inputmode="decimal"' in response.text
     assert 'min="0"' in response.text
@@ -76,7 +76,7 @@ def test_frontend_javascript_calls_verify_endpoint() -> None:
     assert "Bottle Size" in response.text
     assert "setButtonContent" in response.text
     assert "APPROVED" in response.text
-    assert "NEEDS REVIEW" in response.text
+    assert "NEEDS_REVIEW" in response.text
     assert "Batch Results" in response.text
 
 

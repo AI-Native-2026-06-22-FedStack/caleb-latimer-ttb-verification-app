@@ -1,6 +1,6 @@
 # Alcohol Label Verifier
 
-Alcohol Label Verifier is a proof-of-concept web app for checking alcohol label images against submitted application details. It extracts visible label text with a vision model, compares seven required fields, and returns an overall `PASS` or `NEEDS_REVIEW` result with per-field details.
+Alcohol Label Verifier is a proof-of-concept web app for checking alcohol label images against submitted application details. It extracts visible label text with a vision model, compares seven required fields, and returns an overall `APPROVED` or `NEEDS_REVIEW` result with per-field details.
 
 Live app: https://ttb-label-verification-app-z8v3.onrender.com/
 
@@ -51,7 +51,7 @@ Or, from left to right:
 | API layer | Accepts uploads, validates payloads, and returns JSON responses. |
 | Image preprocessing | Normalizes the uploaded file into compact JPEG inputs for the vision model. |
 | Vision service | Extracts visible label text into structured fields. |
-| Comparison engine | Compares extracted values against application data and produces `PASS` or `NEEDS_REVIEW`. |
+| Comparison engine | Compares extracted values against application data and produces `APPROVED` or `NEEDS_REVIEW`. |
 
 ## Local Setup
 
@@ -103,7 +103,7 @@ Single-label request:
 curl -X POST "http://127.0.0.1:8000/verify" ^
   -H "Accept: application/json" ^
   -F "image=@tests/samples/local-label.png;type=image/png" ^
-  -F "application_data={\"brand_name\":\"OLD TOM DISTILLERY\",\"class_type\":\"Kentucky Straight Bourbon Whiskey\",\"producer_name\":\"OLD TOM DISTILLERY\",\"country_of_origin\":\"United States\",\"alcohol_by_volume\":\"45%\",\"net_contents\":\"750 mL\",\"government_warning\":\"GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink alcoholic beverages during pregnancy because of the risk of birth defects. (2) Consumption of alcoholic beverages impairs your ability to drive a car or operate machinery, and may cause health problems.\"}"
+  -F "application_data={\"brand_name\":\"OLD TOM DISTILLERY\",\"class_type\":\"Kentucky Straight Bourbon Whiskey\",\"producer\":\"OLD TOM DISTILLERY\",\"country_of_origin\":\"United States\",\"abv\":\"45%\",\"net_contents\":\"750 mL\",\"government_warning\":\"GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink alcoholic beverages during pregnancy because of the risk of birth defects. (2) Consumption of alcoholic beverages impairs your ability to drive a car or operate machinery, and may cause health problems.\"}"
 ```
 
 Batch request:
@@ -113,14 +113,14 @@ curl -X POST "http://127.0.0.1:8000/verify/batch" ^
   -H "Accept: application/json" ^
   -F "images=@tests/samples/local-label.png;type=image/png" ^
   -F "images=@tests/samples/local-label.png;type=image/png" ^
-  -F "application_data=[{\"brand_name\":\"OLD TOM DISTILLERY\",\"class_type\":\"Kentucky Straight Bourbon Whiskey\",\"producer_name\":\"OLD TOM DISTILLERY\",\"country_of_origin\":\"United States\",\"alcohol_by_volume\":\"45%\",\"net_contents\":\"750 mL\",\"government_warning\":\"GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink alcoholic beverages during pregnancy because of the risk of birth defects. (2) Consumption of alcoholic beverages impairs your ability to drive a car or operate machinery, and may cause health problems.\"},{\"brand_name\":\"OLD TOM DISTILLERY\",\"class_type\":\"Kentucky Straight Bourbon Whiskey\",\"producer_name\":\"OLD TOM DISTILLERY\",\"country_of_origin\":\"United States\",\"alcohol_by_volume\":\"45%\",\"net_contents\":\"750 mL\",\"government_warning\":\"GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink alcoholic beverages during pregnancy because of the risk of birth defects. (2) Consumption of alcoholic beverages impairs your ability to drive a car or operate machinery, and may cause health problems.\"}]"
+  -F "application_data=[{\"brand_name\":\"OLD TOM DISTILLERY\",\"class_type\":\"Kentucky Straight Bourbon Whiskey\",\"producer\":\"OLD TOM DISTILLERY\",\"country_of_origin\":\"United States\",\"abv\":\"45%\",\"net_contents\":\"750 mL\",\"government_warning\":\"GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink alcoholic beverages during pregnancy because of the risk of birth defects. (2) Consumption of alcoholic beverages impairs your ability to drive a car or operate machinery, and may cause health problems.\"},{\"brand_name\":\"OLD TOM DISTILLERY\",\"class_type\":\"Kentucky Straight Bourbon Whiskey\",\"producer\":\"OLD TOM DISTILLERY\",\"country_of_origin\":\"United States\",\"abv\":\"45%\",\"net_contents\":\"750 mL\",\"government_warning\":\"GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink alcoholic beverages during pregnancy because of the risk of birth defects. (2) Consumption of alcoholic beverages impairs your ability to drive a car or operate machinery, and may cause health problems.\"}]"
 ```
 
 Success response:
 
 ```json
 {
-  "verdict": "PASS",
+  "overall_verdict": "APPROVED",
   "results": [
     { "field": "brand_name", "status": "PASS" }
   ]

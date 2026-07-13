@@ -122,9 +122,9 @@ def valid_application_payload(**overrides: str | None) -> dict[str, str | None]:
     payload: dict[str, str | None] = {
         "brand_name": "OLD TOM DISTILLERY",
         "class_type": "Kentucky Straight Bourbon Whiskey",
-        "producer_name": "OLD TOM DISTILLERY",
+        "producer": "OLD TOM DISTILLERY",
         "country_of_origin": "United States",
-        "alcohol_by_volume": "45%",
+        "abv": "45%",
         "net_contents": "750 mL",
         "government_warning": STANDARD_GOVERNMENT_WARNING,
     }
@@ -185,7 +185,7 @@ def test_verify_success_returns_full_verification_result(sample_image_bytes: byt
 
     assert response.status_code == 200
     body = response.json()
-    assert body["verdict"] == "APPROVED"
+    assert body["overall_verdict"] == "APPROVED"
     assert body["latency_ms"] >= 0
     assert body["timings_ms"]["request_total_ms"] >= 0
     assert body["timings_ms"]["extraction_total_ms"] >= 0
@@ -225,7 +225,7 @@ def test_verify_sample_image_uses_development_fallback_when_provider_connection_
 
     assert response.status_code == 200
     body = response.json()
-    assert body["verdict"] == "APPROVED"
+    assert body["overall_verdict"] == "APPROVED"
     assert body["vision_model"] == "local-sample-fallback"
     assert body["extraction_status"] == "COMPLETE"
     assert body["timings_ms"]["vision_fallback_ms"] == 0.0
@@ -242,12 +242,12 @@ def test_verify_mismatch_returns_expected_and_actual(sample_image_bytes: bytes) 
     assert response.status_code == 200
     body = response.json()
     brand_result = next(result for result in body["results"] if result["field"] == "brand_name")
-    assert body["verdict"] == "NEEDS_REVIEW"
+    assert body["overall_verdict"] == "NEEDS_REVIEW"
     assert len(body["results"]) == 7
     assert body["extraction_status"] == "COMPLETE"
     assert brand_result["status"] == "FAIL"
     assert brand_result["expected"] == "OLD TOM DISTILLERY"
-    assert brand_result["actual"] == "North Coast Lager"
+    assert brand_result["found"] == "North Coast Lager"
 
 
 def test_verify_mismatched_sample_application_data_returns_useful_actual_values(sample_image_bytes: bytes) -> None:
@@ -256,8 +256,8 @@ def test_verify_mismatched_sample_application_data_returns_useful_actual_values(
     application_payload = valid_application_payload(
         brand_name="Example Brand",
         class_type="Red Wine",
-        producer_name="Example Winery",
-        alcohol_by_volume="12.5%",
+        producer="Example Winery",
+        abv="12.5%",
         net_contents="750 mL",
     )
 
@@ -266,14 +266,14 @@ def test_verify_mismatched_sample_application_data_returns_useful_actual_values(
     assert response.status_code == 200
     body = response.json()
     by_field = {result["field"]: result for result in body["results"]}
-    assert body["verdict"] == "NEEDS_REVIEW"
+    assert body["overall_verdict"] == "NEEDS_REVIEW"
     assert body["extraction_status"] == "COMPLETE"
     assert by_field["brand_name"]["expected"] == "Example Brand"
-    assert by_field["brand_name"]["actual"] == "OLD TOM"
+    assert by_field["brand_name"]["found"] == "OLD TOM DISTILLERY"
     assert by_field["class_type"]["expected"] == "Red Wine"
-    assert by_field["class_type"]["actual"] == "Kentucky Straight Bourbon Whiskey"
-    assert by_field["alcohol_by_volume"]["expected"] == "12.5%"
-    assert by_field["alcohol_by_volume"]["actual"] == "45% Alc./Vol. (90 Proof)"
+    assert by_field["class_type"]["found"] == "Kentucky Straight Bourbon Whiskey"
+    assert by_field["abv"]["expected"] == "12.5%"
+    assert by_field["abv"]["found"] == "45%"
 
 
 def test_verify_surfaces_misread_government_warning(sample_image_bytes: bytes) -> None:
@@ -288,10 +288,10 @@ def test_verify_surfaces_misread_government_warning(sample_image_bytes: bytes) -
     assert response.status_code == 200
     body = response.json()
     warning_result = next(result for result in body["results"] if result["field"] == "government_warning")
-    assert body["verdict"] == "NEEDS_REVIEW"
+    assert body["overall_verdict"] == "NEEDS_REVIEW"
     assert warning_result["status"] == "FAIL"
     assert warning_result["expected"] == STANDARD_GOVERNMENT_WARNING
-    assert warning_result["actual"] == misread_warning
+    assert warning_result["found"] == misread_warning
 
 
 def test_verify_empty_extraction_returns_needs_review(sample_image_bytes: bytes) -> None:
@@ -302,7 +302,7 @@ def test_verify_empty_extraction_returns_needs_review(sample_image_bytes: bytes)
 
     assert response.status_code == 200
     body = response.json()
-    assert body["verdict"] == "NEEDS_REVIEW"
+    assert body["overall_verdict"] == "NEEDS_REVIEW"
     assert body["latency_ms"] >= 0
     assert body["extraction_status"] == "EMPTY"
     assert body["extracted_field_count"] == 0
@@ -538,12 +538,12 @@ def test_verify_batch_processes_three_labels_and_preserves_order(sample_image_by
 
     assert response.status_code == 200
     body = response.json()
-    assert body["summary"] == {"total": 3, "passed": 3, "needs_review": 0, "errors": 0}
-    assert [item["index"] for item in body["results"]] == [0, 1, 2]
-    assert [item["filename"] for item in body["results"]] == ["label-1.png", "label-2.png", "label-3.png"]
-    assert {item["status"] for item in body["results"]} == {"APPROVED"}
-    assert all(item["result"]["verdict"] == "APPROVED" for item in body["results"])
-    assert all(len(item["result"]["results"]) == 7 for item in body["results"])
+    assert body["summary"] == {"total": 3, "passed": 3, "needs_review": 0}
+    assert [item["index"] for item in body["items"]] == [0, 1, 2]
+    assert [item["filename"] for item in body["items"]] == ["label-1.png", "label-2.png", "label-3.png"]
+    assert {item["status"] for item in body["items"]} == {"APPROVED"}
+    assert all(item["result"]["overall_verdict"] == "APPROVED" for item in body["items"])
+    assert all(len(item["result"]["results"]) == 7 for item in body["items"])
     assert len(service.calls) == 3
 
 
@@ -563,16 +563,16 @@ def test_verify_batch_summary_counts_pass_review_and_item_error(sample_image_byt
 
     assert response.status_code == 200
     body = response.json()
-    assert body["summary"] == {"total": 3, "passed": 1, "needs_review": 1, "errors": 1}
-    assert [item["status"] for item in body["results"]] == ["APPROVED", "NEEDS_REVIEW", "ERROR"]
-    assert body["results"][1]["result"]["verdict"] == "NEEDS_REVIEW"
+    assert body["summary"] == {"total": 3, "passed": 1, "needs_review": 1}
+    assert [item["status"] for item in body["items"]] == ["APPROVED", "NEEDS_REVIEW", "ERROR"]
+    assert body["items"][1]["result"]["overall_verdict"] == "NEEDS_REVIEW"
     brand_result = next(
-        result for result in body["results"][1]["result"]["results"] if result["field"] == "brand_name"
+        result for result in body["items"][1]["result"]["results"] if result["field"] == "brand_name"
     )
     assert brand_result["expected"] == "Different Brand"
-    assert brand_result["actual"] == "OLD TOM"
-    assert body["results"][2]["error"]["code"] == "invalid_application_data"
-    assert "Brand Name must not be blank." in body["results"][2]["error"]["details"]
+    assert brand_result["found"] == "OLD TOM DISTILLERY"
+    assert body["items"][2]["error"]["code"] == "invalid_application_data"
+    assert "Brand Name must not be blank." in body["items"][2]["error"]["details"]
     assert len(service.calls) == 2
 
 
@@ -584,9 +584,9 @@ def test_verify_batch_isolates_provider_error_to_one_item() -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0, "errors": 1}
-    assert [item["status"] for item in body["results"]] == ["APPROVED", "ERROR", "APPROVED"]
-    assert body["results"][1]["error"]["code"] == "vision_extraction_failed"
+    assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0}
+    assert [item["status"] for item in body["items"]] == ["APPROVED", "ERROR", "APPROVED"]
+    assert body["items"][1]["error"]["code"] == "vision_extraction_failed"
     assert "Traceback" not in response.text
     assert len(service.calls) == 3
 
@@ -602,9 +602,9 @@ def test_verify_batch_isolates_bad_file_type_to_one_item(sample_image_bytes: byt
 
     assert response.status_code == 200
     body = response.json()
-    assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0, "errors": 1}
-    assert [item["status"] for item in body["results"]] == ["APPROVED", "ERROR", "APPROVED"]
-    assert body["results"][1]["error"]["code"] == "unsupported_image_type"
+    assert body["summary"] == {"total": 3, "passed": 2, "needs_review": 0}
+    assert [item["status"] for item in body["items"]] == ["APPROVED", "ERROR", "APPROVED"]
+    assert body["items"][1]["error"]["code"] == "unsupported_image_type"
     assert len(service.calls) == 2
 
 
@@ -654,8 +654,8 @@ def test_verify_batch_deadline_returns_item_timeouts(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["summary"] == {"total": 3, "passed": 0, "needs_review": 0, "errors": 3}
-    assert {item["error"]["code"] for item in body["results"]} == {"vision_timeout"}
+    assert body["summary"] == {"total": 3, "passed": 0, "needs_review": 0}
+    assert {item["error"]["code"] for item in body["items"]} == {"vision_timeout"}
     assert body["latency_ms"] < 5000
 
 
