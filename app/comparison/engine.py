@@ -1,4 +1,5 @@
 from decimal import Decimal
+import re
 
 from rapidfuzz import fuzz, utils
 
@@ -13,7 +14,8 @@ from app.comparison.normalizers import (
 )
 
 FUZZY_THRESHOLD = 90.0
-NET_CONTENTS_TOLERANCE_ML = Decimal("2")
+NET_CONTENTS_TOLERANCE_ML = Decimal("1")
+MIN_FUZZY_LENGTH_RATIO = 0.6
 STANDARD_GOVERNMENT_WARNING = (
     "GOVERNMENT WARNING: (1) According to the Surgeon General, women should not drink "
     "alcoholic beverages during pregnancy because of the risk of birth defects. "
@@ -65,6 +67,19 @@ def compare_fuzzy_field(field: str, expected: str | None, actual: str | None) ->
             message="Missing or blank value.",
         )
 
+    if _is_too_short_for_fuzzy_match(normalized_expected, normalized_actual):
+        return _field_result(
+            field=field,
+            status="FAIL",
+            strategy=f"fuzzy_wratio_threshold_{FUZZY_THRESHOLD:.1f}",
+            expected=expected,
+            actual=actual,
+            normalized_expected=normalized_expected,
+            normalized_actual=normalized_actual,
+            score=None,
+            message="Fuzzy match below threshold.",
+        )
+
     score = float(fuzz.WRatio(expected, actual, processor=utils.default_process))
     status = "PASS" if score >= FUZZY_THRESHOLD else "FAIL"
     return _field_result(
@@ -101,17 +116,18 @@ def compare_country_of_origin(expected: str | None, actual: str | None) -> Field
 def compare_alcohol_by_volume(expected: str | None, actual: str | None) -> FieldResult:
     expected_abv = parse_abv(expected)
     actual_abv = parse_abv(actual)
-    status = "PASS" if expected_abv is not None and expected_abv == actual_abv else "FAIL"
+    difference = abs(expected_abv - actual_abv) if expected_abv is not None and actual_abv is not None else None
+    status = "PASS" if difference is not None and difference <= Decimal("0.1") else "FAIL"
 
     return _field_result(
         field="alcohol_by_volume",
         status=status,
-        strategy="abv_decimal_one_place",
+        strategy="abv_decimal_tolerance_0_1",
         expected=expected,
         actual=actual,
         normalized_expected=format_abv(expected_abv),
         normalized_actual=format_abv(actual_abv),
-        score=None,
+        score=float(difference) if difference is not None else None,
         message="ABV matched." if status == "PASS" else "ABV missing, unparseable, or different.",
     )
 
@@ -125,7 +141,7 @@ def compare_net_contents(expected: str | None, actual: str | None) -> FieldResul
     return _field_result(
         field="net_contents",
         status=status,
-        strategy="net_contents_ml_tolerance_2",
+        strategy="net_contents_ml_tolerance_1",
         expected=expected,
         actual=actual,
         normalized_expected=format_ml(expected_ml),
@@ -136,8 +152,8 @@ def compare_net_contents(expected: str | None, actual: str | None) -> FieldResul
 
 
 def compare_government_warning(expected: str | None, actual: str | None) -> FieldResult:
-    normalized_expected = stripped_or_none(expected)
-    normalized_actual = stripped_or_none(actual)
+    normalized_expected = _normalize_government_warning(expected)
+    normalized_actual = _normalize_government_warning(actual)
     status = "PASS" if normalized_expected is not None and normalized_expected == normalized_actual else "FAIL"
 
     return _field_result(
@@ -155,6 +171,21 @@ def compare_government_warning(expected: str | None, actual: str | None) -> Fiel
             else "Government warning must match exactly, including case and punctuation."
         ),
     )
+
+
+def _normalize_government_warning(value: str | None) -> str | None:
+    stripped = stripped_or_none(value)
+    if stripped is None:
+        return None
+    return re.sub(r"\s+", " ", stripped)
+
+
+def _is_too_short_for_fuzzy_match(normalized_expected: str, normalized_actual: str) -> bool:
+    shorter = min(len(normalized_expected), len(normalized_actual))
+    longer = max(len(normalized_expected), len(normalized_actual))
+    if shorter == 0 or longer == 0:
+        return True
+    return shorter / longer < MIN_FUZZY_LENGTH_RATIO
 
 
 def _field_result(

@@ -745,7 +745,11 @@ function renderFieldResult(result) {
 
   if (result.status === "FAIL") {
     row.appendChild(detailBlock("You entered", displayValue(result.expected)));
-    row.appendChild(detailBlock("Label shows", displayValue(result.actual)));
+    if (result.field === "government_warning") {
+      row.appendChild(detailBlock("Label shows", displayRawValue(result.actual)));
+    } else {
+      row.appendChild(detailBlock("Label shows", displayValue(result.actual)));
+    }
     row.appendChild(detailBlock("Why", plainComparisonMessage(result.message)));
   } else {
     const passed = document.createElement("p");
@@ -864,6 +868,13 @@ function fieldLabel(key) {
 
 function displayValue(value) {
   if (typeof value !== "string" || !value.trim()) {
+    return "Not found";
+  }
+  return value;
+}
+
+function displayRawValue(value) {
+  if (typeof value !== "string" || !value.length) {
     return "Not found";
   }
   return value;

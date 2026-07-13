@@ -132,6 +132,18 @@ def test_abv_plain_number_and_percent_pass() -> None:
     assert result.normalized_actual == "13.5"
 
 
+def test_abv_within_point_one_tolerance_passes() -> None:
+    result = compare_alcohol_by_volume("45.0%", "45.05%")
+
+    assert result.status == "PASS"
+
+
+def test_abv_beyond_point_one_tolerance_fails() -> None:
+    result = compare_alcohol_by_volume("45.0%", "45.2%")
+
+    assert result.status == "FAIL"
+
+
 def test_abv_different_value_fails() -> None:
     result = compare_alcohol_by_volume("13.4%", "13.5%")
 
@@ -168,6 +180,18 @@ def test_net_contents_fluid_ounces_pass_within_tolerance() -> None:
 
 def test_net_contents_different_value_fails() -> None:
     result = compare_net_contents("750 ml", "500 ml")
+
+    assert result.status == "FAIL"
+
+
+def test_net_contents_one_ml_tolerance_passes() -> None:
+    result = compare_net_contents("750 ml", "751 ml")
+
+    assert result.status == "PASS"
+
+
+def test_net_contents_two_ml_difference_fails() -> None:
+    result = compare_net_contents("750 ml", "752 ml")
 
     assert result.status == "FAIL"
 
@@ -264,6 +288,15 @@ def test_government_warning_trims_outer_whitespace() -> None:
     assert result.status == "PASS"
 
 
+def test_government_warning_collapses_internal_whitespace() -> None:
+    result = compare_government_warning(
+        STANDARD_GOVERNMENT_WARNING,
+        STANDARD_GOVERNMENT_WARNING.replace("birth defects.", "birth   defects."),
+    )
+
+    assert result.status == "PASS"
+
+
 def test_misread_government_warning_returns_extracted_text() -> None:
     misread_warning = STANDARD_GOVERNMENT_WARNING.replace("pregnancy", "pregnency")
 
@@ -271,6 +304,13 @@ def test_misread_government_warning_returns_extracted_text() -> None:
 
     assert result.status == "FAIL"
     assert result.actual == misread_warning
+
+
+def test_short_brand_does_not_match_long_phrase() -> None:
+    result = compare_brand_name("ACME", "ACME RESERVE SPECIAL EDITION")
+
+    assert result.status == "FAIL"
+    assert result.score is None
 
 
 def test_all_fields_pass_returns_pass() -> None:
